@@ -5,7 +5,7 @@ Branch: `feat/mp1-fundament-wiedzy`
 
 ## Cel
 
-Wyszukiwanie semantyczne w 18 dokumentach Kovalo, miesięczne oszacowanie kosztu asystenta i sprawdzone połączenie z LLM-em. To pierwszy etap, więc nie korzysta z wcześniejszych. Kroki 1, 4, 5 i 6 są importowane przez programy w MP2-MP4, a krok 6 także w MP5, dlatego błąd w nich przeniósłby się dalej.
+Wyszukiwanie semantyczne w 18 dokumentach Kovalo, miesięczne oszacowanie kosztu asystenta i sprawdzone połączenie z LLM-em. To pierwszy etap, więc nie korzysta z wcześniejszych. Kroki 1, 4, 5 i 6 są importowane przez programy w MP2-MP5, a kroki 2 i 3 w MP2, dlatego błąd w nich przeniósłby się dalej.
 
 ## Kroki
 
