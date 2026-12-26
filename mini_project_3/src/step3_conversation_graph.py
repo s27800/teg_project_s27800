@@ -74,17 +74,149 @@ NA KONIEC SPRAWDŹ KOD POLECENIEM
 from langchain_core.messages import AIMessage
 from langgraph.graph import END, START, StateGraph
 
-from helpers.workflow import CopilotDeps, CopilotState, DiscountRequest, new_checkpointer
-from mini_project_2.src.step2_answer_question import answer_question
-from mini_project_3.src.step1_required_approvers import required_approvers
-from mini_project_3.src.step2_understand_turn import update_request, understand_turn
+from helpers.text_pl import number
+from helpers.workflow import CopilotDeps, CopilotState, Decision, DiscountRequest
+from mini_project_2.src.step2_answer_question import answer_question, short_error
+from mini_project_3.src.step1_required_approvers import EXCEPTION_NAMES, required_approvers
+from mini_project_3.src.step2_understand_turn import given_fields, understand_turn, update_request
+
+ROUTES = {  # rodzaj wiadomości -> węzeł
+    "document_question": "answer_documents",  # tę nazwę zna Miniprojekt 5, który podmienia ten węzeł
+    "policy_question": "answer_policy",
+    "approval_request": "update_request",
+    "other": "reply_other",
+    "error": "reply_error",
+}
+
+
+def describe(request: DiscountRequest) -> str:
+    """Warunki wniosku jednym ciągiem, żeby z odpowiedzi było widać, którego zamówienia dotyczy."""
+    parts = [f"rabat {number(request.discount_pct)}%"]
+    if request.margin_after_pct is not None:
+        parts.append(f"marża po rabacie {number(request.margin_after_pct)}%")
+    parts += [name for flag, name in EXCEPTION_NAMES.items() if getattr(request, flag)]
+    if request.customer:
+        parts.append(f"klient: {request.customer}")
+    if request.product:
+        parts.append(f"produkt: {request.product}")
+    return ", ".join(parts)
+
+
+def explain(request: DiscountRequest, decision: Decision) -> str:
+    lines = [f"{describe(request)}. Wymagana akceptacja: {', '.join(decision.approvers)}."]
+    lines += [f"- {reason}" for reason in decision.reasons]
+    if not decision.margin_checked and not request.clearance:
+        lines.append("- marży po rabacie nie podano, więc minimalna marża nie została sprawdzona")
+    return "\n".join(lines)
+
+
+def failure(error: str, reply: str) -> dict:
+    return {"status": "error", "error": error, "messages": [AIMessage(reply)]}
+
+
+def follows_unsaved_request(state: CopilotState) -> bool:
+    """Czy poprzednia wiadomość zaczynała nowy wniosek, który nie zastąpił zapisanego (np. brakowało rabatu)?"""
+    previous = state.get("turn")
+    if previous is None or state.get("request") is None or previous.request_action != "new":
+        return False
+    return previous.kind != "approval_request" or state.get("status") == "error"
 
 
 def conversation_nodes(deps: CopilotDeps) -> dict:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: conversation_nodes")
+    def understand(state: CopilotState) -> dict:
+        *history, latest = state["messages"]
+        turn = understand_turn(history, latest.content, deps.llm, deps.config)
+        if turn.kind == "approval_request" and turn.request_action == "update" and follows_unsaved_request(state):
+            # „Zmiana” dotyczy pewnie niezapisanego zamówienia, a odziedziczyłaby dane starego. "none" każe o to zapytać.
+            turn = turn.model_copy(update={"request_action": "none"})
+        return {"turn": turn, "decision": None, "record": None, "error": None}
+
+    def answer_documents(state: CopilotState) -> dict:
+        reply = "Nie udało się odpowiedzieć na podstawie dokumentów. Spróbuj ponownie za chwilę."
+        try:
+            record = answer_question(state["turn"].standalone, deps.store, deps.llm, deps.config)
+        except Exception as exc:  # błąd modelu jest już w rekordzie, więc tu trafia tylko wyszukiwanie
+            return failure(short_error(exc), reply)
+        if record.error or record.output is None:
+            return {**failure(record.error or "brak odpowiedzi modelu", reply), "record": record.model_dump()}
+        return {"status": "answered", "record": record.model_dump(), "messages": [AIMessage(record.output.answer)]}
+
+    def answer_policy(state: CopilotState) -> dict:
+        """Tylko informacja: tymczasowy wniosek nie trafia do stanu."""
+        fields = given_fields(state["turn"])
+        if "discount_pct" not in fields:
+            return {"status": "answered", "messages": [AIMessage("O jaki rabat chodzi? Podaj go w procentach.")]}
+        request = DiscountRequest(**fields)
+        try:
+            decision = required_approvers(request, deps.config)
+        except ValueError as exc:
+            return failure(str(exc), str(exc))
+        return {"status": "answered", "decision": decision, "messages": [AIMessage(f"Sprawdzam: {explain(request, decision)}")]}
+
+    def start_cycle(state: CopilotState) -> dict:
+        """Jedyne miejsce, w którym zaczyna się cykl życia wniosku: świeży status i świeże akceptacje."""
+        turn, current = state["turn"], state.get("request")
+        try:
+            request = update_request(current, turn)
+            required = required_approvers(request, deps.config).approvers  # błędny wniosek nie trafia do stanu
+        except ValueError as exc:
+            # W stanie zostaje poprzedni wniosek. Odpowiedź mówi o tym wprost, bo dopisek uznany za zmianę trafiłby do niego.
+            reply = [str(exc).rstrip(".") + "."]
+            if turn.request_action == "update" and current is not None:
+                reply.append("Niczego nie zapisano. Podaj poprawną wartość, a jeśli to nowy wniosek, podaj go w całości, z rabatem i marżą.")
+            elif turn.request_action != "none":
+                reply.append("Niczego nie zapisano. Podaj nowy wniosek jeszcze raz w całości, z rabatem i marżą.")
+            if current is not None:
+                reply.append(f"Ostatni zapisany wniosek pozostaje bez zmian: {describe(current)}.")
+            return failure(str(exc), " ".join(reply))
+        approvals = state.get("approvals") or {}
+        resubmitted = turn.request_action != "new" and request == current  # nowe zamówienie nie przejmuje cudzej zgody
+        fully_approved = all(approvals.get(role) == "approved" for role in required)
+        margin_missing = request.margin_after_pct is None and not request.clearance
+        return {
+            "request": request,
+            "approvals": approvals if resubmitted and fully_approved else {},
+            "status": "pending_clarification" if margin_missing else "pending_approval",
+        }
+
+    def decide(state: CopilotState) -> dict:
+        request = state["request"]
+        decision = required_approvers(request, deps.config)
+        reply = f"Wniosek, wersja {request.revision}: {explain(request, decision)}"
+        return {"decision": decision, "messages": [AIMessage(reply)]}
+
+    def reply_other(state: CopilotState) -> dict:
+        reply = "Jestem do dyspozycji. Możesz zapytać o dokumenty Kovalo albo o rabat."
+        return {"status": "answered", "messages": [AIMessage(reply)]}
+
+    def reply_error(state: CopilotState) -> dict:
+        return failure("nie udało się odczytać wiadomości", "Nie udało mi się zrozumieć tej wiadomości. Napisz ją, proszę, inaczej.")
+
+    return {
+        "understand": understand,
+        "answer_documents": answer_documents,
+        "answer_policy": answer_policy,
+        "update_request": start_cycle,
+        "decide": decide,
+        "reply_other": reply_other,
+        "reply_error": reply_error,
+    }
+
+
+def conversation_builder(deps: CopilotDeps) -> StateGraph:
+    """Część wspólna z krokiem 4: wszystkie węzły i trasy oprócz wyjść z „update_request” i „decide”."""
+    graph = StateGraph(CopilotState)
+    for name, node in conversation_nodes(deps).items():
+        graph.add_node(name, node)
+    graph.add_edge(START, "understand")
+    graph.add_conditional_edges("understand", lambda state: ROUTES[state["turn"].kind], list(ROUTES.values()))
+    for name in ("answer_documents", "answer_policy", "reply_other", "reply_error"):
+        graph.add_edge(name, END)
+    return graph
 
 
 def build_conversation_graph(deps: CopilotDeps, checkpointer):
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: build_conversation_graph")
+    graph = conversation_builder(deps)
+    graph.add_conditional_edges("update_request", lambda state: END if state["status"] == "error" else "decide", ["decide", END])
+    graph.add_edge("decide", END)
+    return graph.compile(checkpointer=checkpointer)
