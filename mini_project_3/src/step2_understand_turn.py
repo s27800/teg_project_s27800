@@ -60,21 +60,45 @@ NA KONIEC SPRAWDŹ KOD POLECENIEM
     uv run pytest mini_project_3/tests/test_step2_understand_turn.py -v
 """
 
+import logging
+
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AnyMessage, HumanMessage, SystemMessage
 
 from helpers.config import Config
 from helpers.workflow import DiscountRequest, Turn
+from mini_project_2.src.step2_answer_question import short_error
 
 FIELDS = ("discount_pct", "margin_after_pct", "clearance", "strategic_account", "competitor_offer", "customer", "product")
-FLAGS = ("clearance", "strategic_account", "competitor_offer")
+logger = logging.getLogger(__name__)
 
 
 def understand_turn(history: list[AnyMessage], message: str, llm: BaseChatModel, config: Config) -> Turn:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: understand_turn")
+    messages = [SystemMessage(config.get("prompts.understand_system")), *history, HumanMessage(message)]
+    try:
+        reply = llm.with_structured_output(Turn).invoke(messages)
+        if isinstance(reply, Turn):
+            return reply
+        reason = f"model nie zwrócił obiektu Turn (otrzymano: {type(reply).__name__})"
+    except Exception as exc:  # każdy dostawca ma własne wyjątki, a żaden nie może przerwać rozmowy
+        reason = short_error(exc)
+    logger.warning("Nie udało się odczytać wiadomości: %s", reason)  # Turn nie ma pola na przyczynę
+    return Turn(kind="error", request_action="none", standalone=message)
+
+
+def given_fields(turn: Turn) -> dict:
+    """Pola rabatu, które wiadomość ustawia. None oznacza „nie wspomniano”, a jawne False zostaje."""
+    return {field: value for field in FIELDS if (value := getattr(turn, field)) is not None}
 
 
 def update_request(current: DiscountRequest | None, turn: Turn) -> DiscountRequest | None:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: update_request")
+    if turn.kind != "approval_request":
+        return current
+    if turn.request_action == "none":
+        raise ValueError("Czy to nowy wniosek o rabat, czy zmiana obecnego? Napisz to wprost, a na razie nic nie zmieniam.")
+    if turn.request_action == "new" or current is None:
+        return DiscountRequest(**given_fields(turn))  # revision 1, a pominięte flagi mają domyślnie False
+    changes = {field: value for field, value in given_fields(turn).items() if value != getattr(current, field)}
+    if not changes:
+        return current
+    return current.model_copy(update={**changes, "revision": current.revision + 1})
