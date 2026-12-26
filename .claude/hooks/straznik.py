@@ -121,6 +121,32 @@ def bez_opakowan(slowa: list[str]) -> list[str]:
     return slowa
 
 
+def bez_wzorca(program: str, args: list[str]) -> list[str]:
+    """Argumenty bez wzorca wyszukiwania: w grep '\\.env' README.md nazwa .env to tylko tekst.
+
+    Pomija najwyżej jeden argument, a gdy nie wiadomo, który jest wzorcem, nie pomija żadnego.
+    """
+    if program in {"select-string", "sls"}:
+        for i, a in enumerate(args):
+            if a.lower() == "-pattern":
+                return args[:i + 1] + args[i + 2:]
+        return args[1:] if args and not args[0].startswith("-") else args
+    if program not in {"grep", "egrep", "fgrep", "rg"}:
+        return args
+    # Te opcje przyjmują nazwę pliku lub glob, więc pierwszy zwykły argument może nie być wzorcem.
+    if any(re.match(r"^(-\w*[fg]|--(file|files|include|glob|iglob|ignore-file|pre)\b)", a) for a in args):
+        return args
+    for i, a in enumerate(args):
+        if re.match(r"^(-\w*e|--regexp)$", a):
+            return args[:i + 1] + args[i + 2:]
+    if any(re.match(r"^(-\w*e|--regexp=)", a) for a in args):  # wzorzec przyklejony do opcji
+        return args
+    for i, a in enumerate(args):
+        if not a.startswith("-"):
+            return args[:i] + args[i + 1:]
+    return args
+
+
 def git(cwd: str, *args: str) -> str | None:
     p = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", timeout=5)
     return p.stdout.strip() if p.returncode == 0 else None
@@ -238,7 +264,7 @@ def sprawdz_polecenie(polecenie: str, powershell: bool, cwd: str, projekt: str) 
         if program == "uv" and len(slowa) > 1 and slowa[1] in {"add", "remove", "lock"} and "--check" not in slowa:
             decyzja("deny", "pyproject.toml i uv.lock należą do kursu. Nową zależność zaproponuj użytkownikowi.")
 
-        if any(SEKRET.search(s.replace("\\", "/")) for s in slowa[1:]):
+        if any(SEKRET.search(s.replace("\\", "/")) for s in bez_wzorca(program, slowa[1:])):
             decyzja("deny", "Plik .env zawiera klucze API. Czyta go i zmienia tylko użytkownik.")
 
         cele = [slowa[i + 1] for i, s in enumerate(slowa[:-1]) if re.fullmatch(r"\d?>>?", s)]
