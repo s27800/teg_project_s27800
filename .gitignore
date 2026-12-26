@@ -1,0 +1,40 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.cache/
+mini_project_*/output/
+.deepeval/
+
+# Lokalne sekrety (szablon .env.example zostaje w repo)
+.env.*
+!.env.example
+
+# Python: artefakty budowania i narzędzi
+*.egg-info/
+build/
+dist/
+.coverage
+htmlcov/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# Edytor: wspólne są tylko ustawienia projektu
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+
+# Ustawienia lokalne Claude Code
+.claude/settings.local.json
+
+# System
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+
+# Tymczasowe worktree agentów Claude Code
+.claude/worktrees/
