@@ -45,6 +45,20 @@ Znany niestabilny test kursu: `test_a_late_final_answer_is_limit` w MP4 (budżet
 
 `/sprawdz` weryfikuje stan w dowolnym momencie.
 
+## Raport po wykonaniu planu
+
+Po wykonaniu planu lub jego części (kroku, etapu, innej uzgodnionej zmiany) zakończ odpowiedzią dla użytkownika, który nie śledził pracy na bieżąco. Zacznij od jednego zdania: czy cel został osiągnięty. Dalej, w tej kolejności:
+
+1. **Co zostało zrobione:** efekty z linkami do plików, a nie lista wykonanych czynności. Osobno odstępstwa od planu i rzeczy pominięte, z powodem.
+2. **Podjęte decyzje:** tylko te, których plan nie rozstrzygał: co wybrano, dlaczego i jaka była alternatywa. Zaznacz decyzje trudne do odwrócenia.
+3. **Weryfikacja:** uruchomione polecenia i ich faktyczne wyniki. Wprost napisz, czego nie sprawdzono.
+4. **Do sprawdzenia przez Ciebie:** konkretne miejsca (plik i wiersz lub polecenie), na co patrzeć i jaki wynik jest poprawny. Najpierw to, czego nie wykryją testy: zgodność z intencją, jakość odpowiedzi LLM-a, wartości graniczne.
+5. **Ryzyka i ograniczenia:** znane problemy i uproszczenia.
+6. **Agenci i koszty:** kto pracował i co z jego raportu przyjęto lub odrzucono; koszt programów na żywo.
+7. **Następny krok:** propozycja i pytania wymagające decyzji, z rekomendacją.
+
+Punkty 1-4 i 7 są obowiązkowe, 5-6 pomiń, gdy nie ma o czym pisać. Długość dopasuj do zmiany: przy małej wystarczy po jednym zdaniu na punkt. Raport nie zastępuje zgody na commit.
+
 ## Git
 
 - Jeden branch na miniprojekt: `feat/mp1-fundament-wiedzy`. Inne prace: `chore/...`, `fix/...`, `docs/...`. Nowy branch wychodzi z aktualnego `main`.

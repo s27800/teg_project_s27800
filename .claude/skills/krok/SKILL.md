@@ -18,4 +18,4 @@ Zrealizuj krok $krok miniprojektu $mp.
 
    Zatrzymanie `check.py` na następnym, nienapisanym kroku jest prawidłowe.
 5. **Recenzja,** jeśli plan ją przewiduje. Potwierdzone błędy popraw i powtórz testy.
-6. **Oddanie.** Pokaż użytkownikowi, co powstało i dlaczego tak, wyniki testów oraz 2-4 pojęcia z `CONCEPTS.md`, które ten krok ilustruje, z odniesieniem do napisanego kodu. Zakończ pytaniem o akceptację. Nie commituj bez niej.
+6. **Oddanie.** Napisz raport według sekcji „Raport po wykonaniu planu” w `CLAUDE.md`. Dodaj do niego 2-4 pojęcia z `CONCEPTS.md`, które ten krok ilustruje, z odniesieniem do napisanego kodu. Po ostatnim kroku etapu podsumuj cały etap, a nie tylko ten krok. Zakończ pytaniem o akceptację. Nie commituj bez niej.
