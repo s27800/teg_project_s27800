@@ -16,5 +16,6 @@ Przygotuj plan dla miniprojektu $ARGUMENTS. Na tym etapie nie pisz kodu kroków.
    Agentów niezależnych od siebie uruchamiaj w tle jednocześnie, najwyżej trzech naraz. Gdy wynik jest potrzebny do dalszej pracy, zaplanuj punkt, w którym na niego czekasz.
 5. Zapisz plan w `docs/plany/mpN.md` według [szablonu](szablon.md).
 6. Pokaż użytkownikowi skrót: kolejność, agentów i pytania wymagające decyzji. Poczekaj na zatwierdzenie. Potem ustaw w pliku status „zatwierdzony” z datą.
+7. Po zatwierdzeniu utwórz branch z planu od aktualnego `main` (`git switch main`, `git pull --ff-only`, `git switch -c feat/mpN-nazwa`) i zaproponuj commit planu, np. `docs(mp1): zaplanuj fundament wiedzy`. Implementatorzy widzą w swoich worktree tylko to, co jest zacommitowane.
 
 Gdy w trakcie prac plan przestaje pasować, zaktualizuj go i poproś o ponowną zgodę na zmienioną część.

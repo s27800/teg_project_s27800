@@ -9,7 +9,7 @@ Zrealizuj krok $krok miniprojektu $mp.
 
 1. **Przygotowanie.** Przeczytaj `docs/plany/mp$mp.md`. Bez zatwierdzonego planu zacznij od `/plan-etapu $mp`. Sprawdź branch: praca odbywa się na branchu z planu. Jeśli go nie ma, utwórz go z `main`.
 2. **Specyfikacja.** Przeczytaj docstring pliku, jego testy i „Przybornik” w README. Jeśli podejście różni się od planu, opisz różnicę i poczekaj na zgodę.
-3. **Kod.** Pisz w głównej sesji albo uruchom agentów, jeśli tak mówi plan. Równoległych implementatorów uruchom w jednej wiadomości. Gdy skończą, obejrzyj ich pliki, skopiuj każdy z worktree na jego miejsce w głównym katalogu i uruchom testy ponownie.
+3. **Kod.** Pisz w głównej sesji albo uruchom agentów, jeśli tak mówi plan. Równoległych implementatorów uruchom w jednej wiadomości. Gdy skończą, obejrzyj ich pliki, skopiuj każdy z worktree na jego miejsce w głównym katalogu i uruchom testy ponownie. Gdy przejdą, posprzątaj: `git worktree list`, a potem `git worktree remove --force <ścieżka>` dla worktree, z których plik jest już skopiowany.
 4. **Testy.**
    - `py -3 scripts/testy.py --mp $mp --krok $krok`
    - `py -3 scripts/testy.py`, czyli czy nic wcześniejszego się nie zepsuło
