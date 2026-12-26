@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "env": {
+    "PYTHONUTF8": "1",
+    "UV_LINK_MODE": "copy"
+  },
+  "worktree": {
+    "baseRef": "head"
+  },
+  "permissions": {
+    "allow": [
+      "Bash(py -3 scripts/testy.py *)",
+      "PowerShell(py -3 scripts/testy.py *)",
+      "Bash(uv run pytest mini_project_*)",
+      "PowerShell(uv run pytest mini_project_*)",
+      "Bash(uv run python mini_project_1/src/check.py)",
+      "Bash(uv run python mini_project_2/src/check.py)",
+      "Bash(uv run python mini_project_3/src/check.py)",
+      "Bash(uv run python mini_project_4/src/check.py)",
+      "Bash(uv run python mini_project_5/src/check.py)",
+      "Bash(uv run python mini_project_1/src/run_pipeline.py)",
+      "Bash(uv run python mini_project_2/src/run_retrieval_eval.py)",
+      "Bash(uv run python mini_project_4/src/show_trace.py *)",
+      "Bash(git switch *)",
+      "Bash(git add *)",
+      "Bash(git fetch *)",
+      "Bash(git worktree list)",
+      "Bash(gh pr view *)",
+      "Bash(gh pr checks *)"
+    ],
+    "ask": [
+      "Bash(git commit *)",
+      "PowerShell(git commit *)",
+      "Bash(git push *)",
+      "PowerShell(git push *)",
+      "Bash(gh pr create *)",
+      "PowerShell(gh pr create *)",
+      "Bash(gh pr edit *)",
+      "Bash(git reset *)",
+      "Bash(git restore *)",
+      "Bash(git checkout *)",
+      "Bash(git clean *)",
+      "Bash(git rebase *)",
+      "Bash(git branch -D *)",
+      "Bash(git worktree remove *)",
+      "Edit(/.claude/hooks/**)",
+      "Edit(/.claude/settings.json)"
+    ],
+    "deny": [
+      "Read(/.env)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Monitor|Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "py",
+            "args": ["-3", "${CLAUDE_PROJECT_DIR}/.claude/hooks/straznik.py"],
+            "timeout": 15,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "py",
+            "args": ["-3", "${CLAUDE_PROJECT_DIR}/.claude/hooks/lint_kroku.py"],
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}
