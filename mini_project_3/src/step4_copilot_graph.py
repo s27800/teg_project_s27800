@@ -58,18 +58,80 @@ NA KONIEC SPRAWDŹ KOD POLECENIEM
     uv run pytest mini_project_3/tests/test_step4_copilot_graph.py -v
 """
 
-import math
-
 from langchain_core.messages import AIMessage, HumanMessage
-from langgraph.graph import END, START, StateGraph
+from langgraph.graph import END
 from langgraph.types import interrupt
 
 from helpers.text_pl import number
-from helpers.workflow import CopilotDeps, CopilotState
-from mini_project_3.src.step1_required_approvers import required_approvers  # jeśli któryś węzeł musi zdecydować ponownie
-from mini_project_3.src.step3_conversation_graph import conversation_nodes
+from helpers.workflow import CopilotDeps, CopilotState, DiscountRequest
+from mini_project_3.src.step1_required_approvers import required_approvers
+from mini_project_3.src.step3_conversation_graph import conversation_builder, describe
+
+MARGIN_QUESTION = "Ile procent wyniesie marża po rabacie? Podaj liczbę, np. 7,5, albo anuluj wniosek."
+
+
+def with_margin(request: DiscountRequest, answer, config) -> DiscountRequest | None:
+    """Wniosek uzupełniony o marżę albo None, gdy odpowiedź nie jest marżą, którą przyjmą reguły."""
+    if isinstance(answer, bool) or not isinstance(answer, (int, float)):
+        return None
+    completed = request.model_copy(update={"margin_after_pct": float(answer)})
+    try:
+        required_approvers(completed, config)  # rabat jest już sprawdzony, więc błąd może dotyczyć tylko marży
+    except ValueError:
+        return None
+    return completed
 
 
 def build_copilot_graph(deps: CopilotDeps, checkpointer):
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: build_copilot_graph")
+    # Po wznowieniu węzeł z pauzą wykonuje się od początku, dlatego przed interrupt() jest tylko odczyt stanu.
+    # Nieprawidłowa odpowiedź niczego nie zmienia: status zostaje, więc krawędź wraca do tego samego pytania.
+
+    def clarify(state: CopilotState) -> dict:
+        answer = interrupt({"type": "clarification", "field": "margin_after_pct", "question": MARGIN_QUESTION})
+        if answer == "cancel":
+            return {"status": "cancelled", "messages": [AIMessage("Wniosek anulowany: nie podano marży po rabacie.")]}
+        completed = with_margin(state["request"], answer, deps.config)
+        if completed is None:
+            return {}
+        said = HumanMessage(f"Marża po rabacie: {number(completed.margin_after_pct)}%")
+        return {"request": completed, "status": "pending_approval", "messages": [said]}
+
+    def approve(state: CopilotState) -> dict:
+        """Jedna pauza na wykonanie: pyta pierwszą rolę, która jeszcze nie zatwierdziła."""
+        request, required = state["request"], state["decision"].approvers
+        approvals = state.get("approvals") or {}
+        subject = f"wersja {request.revision}, {describe(request)}"
+        role = next((role for role in required if approvals.get(role) != "approved"), None)
+        if role is None:
+            reply = f"Już zatwierdzone: {subject}. Zgody: {', '.join(required)}."
+            return {"status": "approved", "messages": [AIMessage(reply)]}
+
+        answer = interrupt({"type": "approval", "role": role, "revision": request.revision,
+                            "approvers": list(required), "request": request.model_dump()})
+        if answer == "cancel":
+            return {"status": "cancelled", "messages": [AIMessage(f"Wniosek anulowany: {subject}.")]}
+        if answer not in ("approved", "rejected"):
+            return {}
+        approvals = {**approvals, role: answer}
+        if answer == "rejected":
+            return {"approvals": approvals, "status": "rejected", "messages": [AIMessage(f"Wniosek odrzucony: {subject}. Decyzja: {role}.")]}
+        if any(approvals.get(role) != "approved" for role in required):
+            return {"approvals": approvals}
+        reply = f"Zatwierdzone (symulacja): {subject}. Zgody: {', '.join(required)}."
+        return {"approvals": approvals, "status": "approved", "messages": [AIMessage(reply)]}
+
+    # Trasy zależą od statusu, który „update_request” ustawia od nowa w każdej turze z wnioskiem.
+    def after_request(state: CopilotState) -> str:
+        return {"pending_clarification": "clarify", "pending_approval": "decide"}.get(state["status"], END)
+
+    def after_approve(state: CopilotState) -> str:
+        return "approve" if state["status"] == "pending_approval" else END
+
+    graph = conversation_builder(deps)
+    graph.add_node("clarify", clarify)
+    graph.add_node("approve", approve)
+    graph.add_conditional_edges("update_request", after_request, ["clarify", "decide", END])
+    graph.add_conditional_edges("clarify", after_request, ["clarify", "decide", END])
+    graph.add_edge("decide", "approve")
+    graph.add_conditional_edges("approve", after_approve, ["approve", END])
+    return graph.compile(checkpointer=checkpointer)
