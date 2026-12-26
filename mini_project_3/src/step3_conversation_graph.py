@@ -114,10 +114,21 @@ def failure(error: str, reply: str) -> dict:
     return {"status": "error", "error": error, "messages": [AIMessage(reply)]}
 
 
+def follows_unsaved_request(state: CopilotState) -> bool:
+    """Czy poprzednia wiadomość zaczynała nowy wniosek, który nie zastąpił zapisanego (np. brakowało rabatu)?"""
+    previous = state.get("turn")
+    if previous is None or state.get("request") is None or previous.request_action != "new":
+        return False
+    return previous.kind != "approval_request" or state.get("status") == "error"
+
+
 def conversation_nodes(deps: CopilotDeps) -> dict:
     def understand(state: CopilotState) -> dict:
         *history, latest = state["messages"]
         turn = understand_turn(history, latest.content, deps.llm, deps.config)
+        if turn.request_action == "update" and follows_unsaved_request(state):
+            # „Zmiana” dotyczy pewnie niezapisanego zamówienia, a odziedziczyłaby dane starego. "none" każe o to zapytać.
+            turn = turn.model_copy(update={"request_action": "none"})
         return {"turn": turn, "decision": None, "record": None, "error": None}
 
     def answer_documents(state: CopilotState) -> dict:
