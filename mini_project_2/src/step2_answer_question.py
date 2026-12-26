@@ -62,6 +62,39 @@ from helpers.records import Answer, ContextItem, RunRecord
 from mini_project_1.src.step5_search import search
 
 
+DOC_ID = re.compile(r"([A-Z]{2,4}-[0-9]{3})(?:#CTX[0-9]{3})?")  # po zamianie na wielkie litery
+MAX_ERROR_LENGTH = 200
+
+
+def normalise_citation(raw: str) -> str:
+    """Samo id dokumentu, jeśli całe odwołanie ma dozwoloną formę; inne zostaje, żeby dalej było nieprawidłowe."""
+    text = raw.strip().upper()
+    inner = text[1:-1].strip() if text.startswith("[") and text.endswith("]") else text
+    match = DOC_ID.fullmatch(inner)
+    return match.group(1) if match else text
+
+
+def short_error(exc: Exception) -> str:
+    """Typ i treść wyjątku w jednym wierszu, bez długich odpowiedzi modelu."""
+    message = " ".join(f"{type(exc).__name__}: {exc}".split())
+    return message if len(message) <= MAX_ERROR_LENGTH else message[:MAX_ERROR_LENGTH - 1] + "…"
+
+
 def answer_question(question: str, vector_store: VectorStore, llm: BaseChatModel, config: Config) -> RunRecord:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: answer_question")
+    chunks = [chunk for chunk, _ in search(vector_store, question, config.get("retrieval.top_k"))]
+    prompt = build_prompt(config.get("prompts.answer_system"), chunks, question)
+    record = RunRecord(question=question, context=[
+        ContextItem(doc_id=chunk.metadata["doc_id"], chunk_id=chunk.metadata["chunk_id"], text=chunk.page_content)
+        for chunk in chunks
+    ])
+    try:
+        reply = llm.with_structured_output(Answer).invoke(prompt)
+    except Exception as exc:  # każdy dostawca ma własne wyjątki, a żaden nie może przerwać ewaluacji
+        record.error = short_error(exc)
+        return record
+    if not isinstance(reply, Answer):
+        record.error = f"Model nie zwrócił obiektu Answer (otrzymano: {type(reply).__name__})"
+        return record
+    citations = list(dict.fromkeys(normalise_citation(citation) for citation in reply.citations))
+    record.output = reply.model_copy(update={"citations": citations})
+    return record

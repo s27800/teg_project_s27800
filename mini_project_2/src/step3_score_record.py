@@ -75,6 +75,65 @@ from helpers.gold import GoldQuestion
 from helpers.records import RunRecord
 
 
+CHUNK_SEPARATOR = "\n---\n"  # nie same białe znaki: fraza nie może powstać na styku dwóch chunków
+
+
+def normalise(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip().casefold()
+
+
+def contains_phrase(text: str, phrase: str) -> bool:
+    """Czy znormalizowany tekst zawiera znormalizowaną frazę jako całość, nie wewnątrz słowa ani liczby."""
+    before, after = r"(?<!\w)(?<!\d[.,])", r"(?!\w)(?![.,]\d)"
+    if phrase[0].isdigit():
+        before += r"(?<!\d )"  # „500 000” wewnątrz „1 500 000”
+    if phrase[-1].isdigit():
+        after += r"(?! \d)"  # „1 500” wewnątrz „1 500 000”
+    return re.search(before + re.escape(phrase) + after, text) is not None
+
+
+def fact_coverage(facts: list[list[str]], text: str) -> float | None:
+    """Udział faktów, których co najmniej jeden wariant występuje w tekście; None, gdy nie ma czego szukać."""
+    if not facts:
+        return None
+    text = normalise(text)
+    found = sum(any(contains_phrase(text, normalise(variant)) for variant in variants) for variants in facts)
+    return found / len(facts)
+
+
+def classify_refusal(outcome: str, answerable: bool, evidence: float | None) -> str | None:
+    if outcome == "error":
+        return None
+    if not answerable:
+        return "correct" if outcome == "refused" else "missed"
+    if outcome == "answered" or evidence is None:  # bez fraz dowodowych nie da się ocenić odmowy
+        return None
+    return "phrases_missing" if evidence < 1 else "phrases_present"
+
+
 def score_record(record: RunRecord, gold: GoldQuestion) -> dict:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: score_record")
+    context_text = CHUNK_SEPARATOR.join(item.text for item in record.context)
+    evidence = fact_coverage(gold.evidence_facts, context_text) if gold.answerable else None
+
+    if record.error or record.output is None:
+        outcome = "error"
+    else:
+        outcome = "answered" if record.output.answerable else "refused"
+
+    score = {
+        "outcome": outcome,
+        "evidence_phrase_coverage": evidence,
+        "answer_coverage": None,
+        "citations_present": None,
+        "citations_valid": None,
+        "cites_relevant": None,
+        "refusal": classify_refusal(outcome, gold.answerable, evidence),
+    }
+    if outcome == "answered":
+        citations = record.output.citations
+        retrieved = {item.doc_id for item in record.context}
+        score["answer_coverage"] = fact_coverage(gold.key_facts, record.output.answer)
+        score["citations_present"] = bool(citations)
+        score["citations_valid"] = bool(citations) and all(citation in retrieved for citation in citations)
+        score["cites_relevant"] = any(citation in gold.relevant_docs for citation in citations)
+    return score
