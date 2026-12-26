@@ -126,7 +126,7 @@ def conversation_nodes(deps: CopilotDeps) -> dict:
     def understand(state: CopilotState) -> dict:
         *history, latest = state["messages"]
         turn = understand_turn(history, latest.content, deps.llm, deps.config)
-        if turn.request_action == "update" and follows_unsaved_request(state):
+        if turn.kind == "approval_request" and turn.request_action == "update" and follows_unsaved_request(state):
             # „Zmiana” dotyczy pewnie niezapisanego zamówienia, a odziedziczyłaby dane starego. "none" każe o to zapytać.
             turn = turn.model_copy(update={"request_action": "none"})
         return {"turn": turn, "decision": None, "record": None, "error": None}
@@ -162,10 +162,10 @@ def conversation_nodes(deps: CopilotDeps) -> dict:
         except ValueError as exc:
             # W stanie zostaje poprzedni wniosek. Odpowiedź mówi o tym wprost, bo dopisek uznany za zmianę trafiłby do niego.
             reply = [str(exc).rstrip(".") + "."]
-            if turn.request_action != "none":
-                reply.append("Niczego nie zapisano. Nowy wniosek podaj jeszcze raz w całości, z rabatem i marżą.")
-                if current is not None:
-                    reply.append("Jeśli to zmiana zapisanego wniosku, podaj tylko poprawną wartość.")
+            if turn.request_action == "update" and current is not None:
+                reply.append("Niczego nie zapisano. Podaj poprawną wartość, a jeśli to nowy wniosek, podaj go w całości, z rabatem i marżą.")
+            elif turn.request_action != "none":
+                reply.append("Niczego nie zapisano. Podaj nowy wniosek jeszcze raz w całości, z rabatem i marżą.")
             if current is not None:
                 reply.append(f"Ostatni zapisany wniosek pozostaje bez zmian: {describe(current)}.")
             return failure(str(exc), " ".join(reply))

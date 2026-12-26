@@ -50,7 +50,7 @@ Po każdym kroku: testy, Twój przegląd i osobny commit.
 
 - Akceptacje są symulacją: program nie sprawdza, kim jest osoba odpowiadająca.
 - Inaczej odczytana nazwa klienta lub produktu (np. „Biedronki” zamiast „Biedronka”) liczy się jako zmiana i wymaga nowej akceptacji. To błąd w bezpieczną stronę.
-- Gdy nowy wniosek nie zostanie zapisany (np. brakuje rabatu), w stanie zostaje poprzedni. Prawdziwy LLM uznawał następny dopisek za zmianę (3 z 4 prób), więc nowe zamówienie dziedziczyło wyprzedaż końcówek i dostawało zgodę zbyt niskiego szczebla. Dlatego krok 3 pyta wtedy, czy to nowy wniosek, czy zmiana, i zapisuje w stanie `request_action="none"` zamiast odczytu LLM-a. Zabezpieczenie obejmuje tylko wiadomość tuż po niezapisanym wniosku: po pytaniu pomiędzy nimi pomyłka LLM-a nadal jest możliwa.
+- Gdy nowy wniosek nie zostanie zapisany (np. brakuje rabatu), w stanie zostaje poprzedni. Prawdziwy LLM uznawał następny dopisek za zmianę (3 z 4 prób), więc nowe zamówienie dziedziczyło wyprzedaż końcówek i dostawało zgodę zbyt niskiego szczebla. Dlatego krok 3 pyta wtedy, czy to nowy wniosek, czy zmiana, i zapisuje w stanie `request_action="none"` zamiast odczytu LLM-a. Zabezpieczenie działa raz i tylko wtedy, gdy LLM odczytał niezapisany wniosek jako `new`. Pomyłka jest nadal możliwa po innej wiadomości pomiędzy, przy odpowiedzi na dopytanie oraz gdy LLM odczytał nowe zamówienie jako `none` lub `update`. Osoba zatwierdzająca widzi wtedy na pauzie pełne warunki wniosku.
 - Stan rozmów jest w pamięci i znika po zamknięciu programu.
 
 ## Decyzje dla użytkownika
