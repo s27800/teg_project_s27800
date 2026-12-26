@@ -23,5 +23,7 @@ jobs:
       - run: uv sync --locked
       - name: Lint ukończonych kroków
         run: uv run python scripts/testy.py --lint
+      - name: Testy strażnika Claude
+        run: uv run pytest .claude/hooks -q
       - name: Testy ukończonych kroków
         run: uv run python scripts/testy.py

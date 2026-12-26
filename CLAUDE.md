@@ -28,6 +28,7 @@ py -3 scripts/testy.py --mp 1 --krok 3   # testy jednego kroku
 py -3 scripts/testy.py                   # testy wszystkich ukończonych kroków, równolegle
 py -3 scripts/testy.py --lint            # Ruff
 uv run python mini_project_1/src/check.py   # program sprawdzający miniprojektu
+uv run pytest .claude/hooks              # testy strażnika, po każdej zmianie w .claude/hooks
 ```
 
 Uruchomienie całego `pytest` pokazuje mnóstwo błędów, dopóki istnieją nienapisane kroki. `NotImplementedError: TODO: ...` oznacza brakujący krok, a nie zepsute środowisko.
