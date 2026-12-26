@@ -60,6 +60,49 @@ EXCEPTION_NAMES = {"clearance": "wyprzedaż końcówek", "strategic_account": "k
                    "competitor_offer": "oferta konkurencji"}
 
 
+def check_percent(value: float | None, label: str, field: str, low: int, high: int) -> None:
+    if value is None:
+        raise ValueError(f"{label} ({field}): brak wartości; podaj liczbę od {low} do {high}")
+    if not math.isfinite(value) or not low <= value <= high:
+        shown = number(value) if math.isfinite(value) else value
+        raise ValueError(f"{label} ({field}): podaj liczbę od {low} do {high}, otrzymano {shown}")
+
+
+def approved_by(roles: list[str]) -> str:
+    return f"{'zatwierdza' if len(roles) == 1 else 'zatwierdzają'}: {' i '.join(roles)}"
+
+
 def required_approvers(request: DiscountRequest, config: Config) -> Decision:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: required_approvers")
+    policy = config.get("policy")
+    bands, floor, floor_role = policy["bands"], policy["margin_floor"], policy["floor_role"]
+    discount, margin = request.discount_pct, request.margin_after_pct
+    check_percent(discount, "rabat", "discount_pct", 0, 100)
+    if margin is not None:
+        check_percent(margin, "marża po rabacie", "margin_after_pct", -100, 100)
+
+    # Poziom uprawnień to pozycja przedziału w tabeli: im dalej, tym wyższy.
+    level = next(i for i, band in enumerate(bands) if discount <= band["up_to"])
+    roles = bands[level]["roles"]
+    reasons = [f"rabat {number(discount)}% mieści się w przedziale do {number(bands[level]['up_to'])}%; "
+               f"{approved_by(roles)} (tabela POL-001)"]
+
+    level_of = {tuple(band["roles"]): i for i, band in enumerate(bands)}
+    for name, exception in policy["exceptions"].items():
+        applies = getattr(request, name) and discount <= exception["cap"]
+        if applies and level_of[tuple(exception["roles"])] < level:
+            level, roles = level_of[tuple(exception["roles"])], exception["roles"]
+            reasons.append(f"wyjątek „{EXCEPTION_NAMES[name]}” (do {number(exception['cap'])}%) obniża wymagany poziom; "
+                           f"zamiast tego {approved_by(roles)} (wyjątki POL-001)")
+
+    approvers = list(roles)  # kopia: lista ról w konfiguracji nie może się zmienić
+    if margin is not None and margin < floor:
+        below = f"marża {number(margin)}% jest niższa od minimalnej ({number(floor)}%)"
+        if request.clearance:
+            reasons.append(f"{below}, ale wyprzedaż końcówek jest z niej zwolniona (wyjątki POL-001)")
+        elif floor_role in approvers:
+            reasons.append(f"{below}; wymagana zgoda: {floor_role}, już na liście (minimalna marża, POL-001)")
+        else:
+            approvers.append(floor_role)
+            reasons.append(f"{below}; dochodzi: {floor_role} (minimalna marża, POL-001)")
+
+    return Decision(approvers=approvers, reasons=reasons, margin_checked=margin is not None, version=policy["version"])
