@@ -45,6 +45,7 @@ Po każdym kroku: testy, Twój przegląd i osobny commit.
 |---|---|---|
 | VS Code działa ze starą kopią PATH: `uv`, `uvx` i `gh` są zainstalowane i wpisane do PATH w rejestrze, ale sesja ich nie widzi | Nie działają `--lint`, lint po edycji kroku, `uv run ...` ani `gh` | Zamknąć wszystkie okna VS Code i otworzyć je ponownie przed krokiem 1 |
 | W `.claude/settings.json` część zgód dotyczy tylko Basha (`check.py`, `run_pipeline.py`, `git switch`, `git add`, odczyt PR-ów), a główną powłoką jest PowerShell. Brakuje też `uv run pytest .claude/hooks` i `git pull --ff-only` | Możliwe zbędne pytania o zgodę; wniosek z lektury pliku, nie z zaobserwowanej blokady | Decyzja 2 |
+| Strażnik blokuje polecenie, gdy `.env` jest tylko tekstem, np. fragmentem wzorca `grep` kończącym argument | Fałszywy alarm, polecenie trzeba napisać inaczej | Decyzja 2; ochrona samego pliku ma zostać bez zmian |
 
 Sprawdzone i sprawne: testy strażnika (118 przeszło), lint, `uv.lock`, logowanie `gh` i CI pierwszego PR-a. Lint, `uv` i `gh` sprawdzono z PATH uzupełnionym na czas polecenia. Oba tokenizery działają. Testy MP1 zatrzymują się na nienapisanych krokach, zgodnie z oczekiwaniem.
 
