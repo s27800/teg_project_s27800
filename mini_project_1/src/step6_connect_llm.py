@@ -58,11 +58,44 @@ from langchain_core.language_models import BaseChatModel
 from helpers.config import Config, ConfigError, MissingConfigError
 
 
+_PROVIDERS = ("openai", "openrouter", "ollama")
+
+
 def build_llm(config: Config) -> BaseChatModel:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: build_llm")
+    provider = config.get("llm.provider")
+    if provider not in _PROVIDERS:
+        raise ConfigError(f"Nieznany dostawca llm.provider: {provider!r}. Dozwolone: {', '.join(_PROVIDERS)}")
+    options = {}
+    if provider != "openai":
+        options["base_url"] = config.get("llm.base_urls")[provider]
+    if provider != "ollama":
+        options["api_key"] = _api_key(provider, config)
+    return init_chat_model(
+        config.get("llm.model"),
+        # OpenRouter udostępnia API zgodne z OpenAI, więc używa tej samej klasy modelu.
+        model_provider="ollama" if provider == "ollama" else "openai",
+        temperature=config.get("llm.temperature"),
+        **options,
+    )
+
+
+def _api_key(provider: str, config: Config) -> str:
+    variable = config.get("llm.api_key_env")[provider]
+    key = os.environ.get(variable, "").strip()
+    if not key:
+        raise MissingConfigError(f"Zmienna {variable} nie jest ustawiona. Wpisz klucz w pliku .env.")
+    return key
 
 
 def measure_call(llm: BaseChatModel, prompt: str) -> dict:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: measure_call")
+    reply = llm.invoke(prompt)
+    answer = str(reply.text)
+    usage = reply.usage_metadata
+    # LangChain zamienia liczby pominięte przez dostawcę OpenAI na 0, a niepusty tekst nie może mieć 0 tokenów.
+    if not usage or not usage["input_tokens"] or (answer and not usage["output_tokens"]):
+        raise ValueError("Odpowiedź modelu nie zawiera liczby zużytych tokenów (usage_metadata)")
+    return {
+        "answer": answer,
+        "input_tokens": usage["input_tokens"],
+        "output_tokens": usage["output_tokens"],
+    }
