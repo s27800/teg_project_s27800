@@ -39,10 +39,16 @@ from helpers.config import Config
 
 
 def count_tokens(text: str, config: Config) -> int:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: count_tokens")
+    encoding = tiktoken.get_encoding(config.get("tokenizer.encoding"))
+    # Domyślnie tiktoken zgłasza błąd, gdy tekst zawiera np. "<|endoftext|>". Tu to zwykły tekst.
+    return len(encoding.encode(text, disallowed_special=()))
 
 
 def monthly_cost(input_tokens_per_question: float, config: Config) -> float:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: monthly_cost")
+    prices = config.get("cost.prices_per_1m_tokens")[config.get("cost.reference_model")]
+    scenario = config.get("cost.scenario")
+    questions = scenario["questions_per_day"] * scenario["working_days_per_month"]
+    usd_per_1m_questions = (
+        input_tokens_per_question * prices["input"] + scenario["output_tokens_per_answer"] * prices["output"]
+    )
+    return questions * usd_per_1m_questions / 1_000_000
