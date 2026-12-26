@@ -87,10 +87,12 @@ def build_copilot_graph(deps: CopilotDeps, checkpointer):
     # Nieprawidłowa odpowiedź niczego nie zmienia: status zostaje, więc krawędź wraca do tego samego pytania.
 
     def clarify(state: CopilotState) -> dict:
+        request = state["request"]
         answer = interrupt({"type": "clarification", "field": "margin_after_pct", "question": MARGIN_QUESTION})
         if answer == "cancel":
-            return {"status": "cancelled", "messages": [AIMessage("Wniosek anulowany: nie podano marży po rabacie.")]}
-        completed = with_margin(state["request"], answer, deps.config)
+            reply = f"Wniosek anulowany: wersja {request.revision}, {describe(request)}. Nie podano marży po rabacie."
+            return {"status": "cancelled", "messages": [AIMessage(reply)]}
+        completed = with_margin(request, answer, deps.config)
         if completed is None:
             return {}
         said = HumanMessage(f"Marża po rabacie: {number(completed.margin_after_pct)}%")

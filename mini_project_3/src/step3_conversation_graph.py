@@ -153,8 +153,10 @@ def conversation_nodes(deps: CopilotDeps) -> dict:
             reply = [str(exc).rstrip(".") + "."]
             if turn.request_action != "none":
                 reply.append("Niczego nie zapisano. Nowy wniosek podaj jeszcze raz w całości, z rabatem i marżą.")
+                if current is not None:
+                    reply.append("Jeśli to zmiana zapisanego wniosku, podaj tylko poprawną wartość.")
             if current is not None:
-                reply.append(f"Obecny wniosek pozostaje bez zmian: {describe(current)}.")
+                reply.append(f"Ostatni zapisany wniosek pozostaje bez zmian: {describe(current)}.")
             return failure(str(exc), " ".join(reply))
         approvals = state.get("approvals") or {}
         resubmitted = turn.request_action != "new" and request == current  # nowe zamówienie nie przejmuje cudzej zgody
