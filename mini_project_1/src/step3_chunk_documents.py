@@ -39,6 +39,8 @@ NA KONIEC SPRAWDŹ KOD POLECENIEM
     uv run pytest mini_project_1/tests/test_step3_chunk_documents.py -v
 """
 
+from collections import Counter
+
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
@@ -46,5 +48,17 @@ from helpers.config import Config
 
 
 def chunk_documents(docs: list[Document], config: Config) -> list[Document]:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: chunk_documents")
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=config.get("chunking.chunk_size"),
+        chunk_overlap=config.get("chunking.chunk_overlap"),
+        separators=config.get("chunking.separators"),
+    )
+    chunks = splitter.split_documents(docs)
+    next_index: Counter[str] = Counter()
+    for chunk in chunks:
+        doc_id = chunk.metadata["doc_id"]
+        index = next_index[doc_id]
+        chunk.metadata["chunk_index"] = index
+        chunk.metadata["chunk_id"] = f"{doc_id}#{index:03d}"
+        next_index[doc_id] += 1
+    return chunks
