@@ -42,15 +42,18 @@ from langchain_core.vectorstores import InMemoryVectorStore
 
 
 def build_vector_store(chunks: list[Document], embeddings: Embeddings) -> InMemoryVectorStore:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: build_vector_store")
+    store = InMemoryVectorStore(embedding=embeddings)
+    store.add_documents(chunks, ids=[chunk.metadata["chunk_id"] for chunk in chunks])
+    return store
 
 
 def search(store: InMemoryVectorStore, question: str, k: int, doc_type: str | None = None) -> list[tuple[Document, float]]:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: search")
+    doc_filter = None if doc_type is None else lambda doc: doc.metadata["doc_type"] == doc_type
+    return store.similarity_search_with_score(question, k=k, filter=doc_filter)
 
 
 def cosine_similarity(a: list[float], b: list[float]) -> float:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: cosine_similarity")
+    lengths = np.linalg.norm(a) * np.linalg.norm(b)
+    if lengths == 0:
+        raise ValueError("Podobieństwo kosinusowe nie jest określone dla wektora o długości zero")
+    return float(np.dot(a, b) / lengths)

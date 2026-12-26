@@ -47,5 +47,14 @@ from helpers.config import Config
 
 
 def build_embeddings(config: Config, underlying: Embeddings | None = None) -> Embeddings:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: build_embeddings")
+    model = config.get("embeddings.model")
+    if underlying is None:
+        underlying = OpenAIEmbeddings(model=model)
+    return CacheBackedEmbeddings.from_bytes_store(
+        underlying,
+        LocalFileStore(str(config.path("paths.embedding_cache"))),
+        namespace=model,
+        batch_size=config.get("embeddings.batch_size"),
+        query_embedding_cache=True,
+        key_encoder="sha256",
+    )

@@ -51,5 +51,27 @@ from helpers.config import Config
 
 
 def load_documents(config: Config) -> list[Document]:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: load_documents")
+    catalog = load_catalog(config.path("paths.corpus_catalog"))
+    fields = config.get("corpus.required_metadata")
+    loader = DirectoryLoader(
+        str(config.path("paths.corpus_dir")),
+        glob="*.md",
+        loader_cls=TextLoader,
+        loader_kwargs={"encoding": "utf-8"},
+    )
+    docs = loader.load()
+    for doc in docs:
+        file_name = Path(doc.metadata["source"]).name
+        doc.metadata = _catalog_metadata(file_name, catalog, fields)
+    return sorted(docs, key=lambda doc: doc.metadata["doc_id"])
+
+
+def _catalog_metadata(file_name: str, catalog: dict[str, dict], fields: list[str]) -> dict[str, str]:
+    row = catalog.get(file_name)
+    if row is None:
+        raise ValueError(f"{file_name}: brak wiersza w katalogu korpusu")
+    # Niepełny wiersz CSV daje None zamiast pustego napisu.
+    empty = [field for field in fields if not (row.get(field) or "").strip()]
+    if empty:
+        raise ValueError(f"{file_name}: puste pola w katalogu korpusu: {', '.join(empty)}")
+    return {**{field: row[field] for field in fields}, "source": file_name}
