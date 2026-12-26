@@ -50,6 +50,7 @@ Po każdym kroku: testy, Twój przegląd i osobny commit.
 
 - Akceptacje są symulacją: program nie sprawdza, kim jest osoba odpowiadająca.
 - Inaczej odczytana nazwa klienta lub produktu (np. „Biedronki” zamiast „Biedronka”) liczy się jako zmiana i wymaga nowej akceptacji. To błąd w bezpieczną stronę.
+- Gdy nowy wniosek jest błędny (np. bez rabatu), w stanie zostaje poprzedni. Jeśli LLM uzna następny dopisek za zmianę, a nie nowy wniosek, trafi on do poprzedniego i odziedziczy jego dane, np. wyprzedaż końcówek. Odpowiedź mówi wprost, który wniosek obowiązuje, i prosi o podanie nowego w całości, ale kod nie rozpozna pomyłki LLM-a.
 - Stan rozmów jest w pamięci i znika po zamknięciu programu.
 
 ## Decyzje dla użytkownika

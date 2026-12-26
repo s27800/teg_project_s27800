@@ -77,7 +77,7 @@ from langgraph.graph import END, START, StateGraph
 from helpers.text_pl import number
 from helpers.workflow import CopilotDeps, CopilotState, Decision, DiscountRequest
 from mini_project_2.src.step2_answer_question import answer_question, short_error
-from mini_project_3.src.step1_required_approvers import required_approvers
+from mini_project_3.src.step1_required_approvers import EXCEPTION_NAMES, required_approvers
 from mini_project_3.src.step2_understand_turn import given_fields, understand_turn, update_request
 
 ROUTES = {  # rodzaj wiadomości -> węzeł
@@ -89,8 +89,21 @@ ROUTES = {  # rodzaj wiadomości -> węzeł
 }
 
 
+def describe(request: DiscountRequest) -> str:
+    """Warunki wniosku jednym ciągiem, żeby z odpowiedzi było widać, którego zamówienia dotyczy."""
+    parts = [f"rabat {number(request.discount_pct)}%"]
+    if request.margin_after_pct is not None:
+        parts.append(f"marża po rabacie {number(request.margin_after_pct)}%")
+    parts += [name for flag, name in EXCEPTION_NAMES.items() if getattr(request, flag)]
+    if request.customer:
+        parts.append(f"klient: {request.customer}")
+    if request.product:
+        parts.append(f"produkt: {request.product}")
+    return ", ".join(parts)
+
+
 def explain(request: DiscountRequest, decision: Decision) -> str:
-    lines = [f"Rabat {number(request.discount_pct)}%, wymagana akceptacja: {', '.join(decision.approvers)}."]
+    lines = [f"{describe(request)}. Wymagana akceptacja: {', '.join(decision.approvers)}."]
     lines += [f"- {reason}" for reason in decision.reasons]
     if not decision.margin_checked and not request.clearance:
         lines.append("- marży po rabacie nie podano, więc minimalna marża nie została sprawdzona")
@@ -127,7 +140,7 @@ def conversation_nodes(deps: CopilotDeps) -> dict:
             decision = required_approvers(request, deps.config)
         except ValueError as exc:
             return failure(str(exc), str(exc))
-        return {"status": "answered", "decision": decision, "messages": [AIMessage(explain(request, decision))]}
+        return {"status": "answered", "decision": decision, "messages": [AIMessage(f"Sprawdzam: {explain(request, decision)}")]}
 
     def start_cycle(state: CopilotState) -> dict:
         """Jedyne miejsce, w którym zaczyna się cykl życia wniosku: świeży status i świeże akceptacje."""
@@ -136,7 +149,13 @@ def conversation_nodes(deps: CopilotDeps) -> dict:
             request = update_request(current, turn)
             required = required_approvers(request, deps.config).approvers  # błędny wniosek nie trafia do stanu
         except ValueError as exc:
-            return failure(str(exc), str(exc))
+            # W stanie zostaje poprzedni wniosek. Odpowiedź mówi o tym wprost, bo dopisek uznany za zmianę trafiłby do niego.
+            reply = [str(exc).rstrip(".") + "."]
+            if turn.request_action != "none":
+                reply.append("Niczego nie zapisano. Nowy wniosek podaj jeszcze raz w całości, z rabatem i marżą.")
+            if current is not None:
+                reply.append(f"Obecny wniosek pozostaje bez zmian: {describe(current)}.")
+            return failure(str(exc), " ".join(reply))
         approvals = state.get("approvals") or {}
         resubmitted = turn.request_action != "new" and request == current  # nowe zamówienie nie przejmuje cudzej zgody
         fully_approved = all(approvals.get(role) == "approved" for role in required)
@@ -150,7 +169,7 @@ def conversation_nodes(deps: CopilotDeps) -> dict:
     def decide(state: CopilotState) -> dict:
         request = state["request"]
         decision = required_approvers(request, deps.config)
-        reply = f"Wniosek, wersja {request.revision}. {explain(request, decision)}"
+        reply = f"Wniosek, wersja {request.revision}: {explain(request, decision)}"
         return {"decision": decision, "messages": [AIMessage(reply)]}
 
     def reply_other(state: CopilotState) -> dict:
