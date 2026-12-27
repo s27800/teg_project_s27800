@@ -41,7 +41,59 @@ NA KONIEC SPRAWDŹ KOD POLECENIEM
     uv run pytest mini_project_5/tests/test_step2_compare_call.py -v
 """
 
+import json
+
+
+def difference(path: str, kind: str, direct, mcp) -> dict:
+    return {"path": path, "kind": kind, "direct": direct, "mcp": mcp}
+
+
+def differs_only_in_type(direct, mcp) -> bool:
+    """Ta sama wartość w innym typie JSON: 97 i 97.0, true i 1, a także wartość zapisana jako tekst ("5", "None")."""
+    if isinstance(direct, str) == isinstance(mcp, str):
+        return direct == mcp
+    text, value = (direct, mcp) if isinstance(direct, str) else (mcp, direct)
+    try:
+        return json.loads(text) == value
+    except ValueError:
+        return text == str(value)                 # zapis Pythona zamiast JSON: "None", "True"
+
+
+def find_differences(direct, mcp, path: str) -> list[dict]:
+    if isinstance(direct, dict) and isinstance(mcp, dict):
+        found = []
+        for key in [*direct, *(key for key in mcp if key not in direct)]:
+            field = f"{path}.{key}" if path else key
+            if key not in mcp:
+                found.append(difference(field, "missing", direct[key], None))
+            elif key not in direct:
+                found.append(difference(field, "extra", None, mcp[key]))
+            else:
+                found += find_differences(direct[key], mcp[key], field)
+        return found
+    if isinstance(direct, list) and isinstance(mcp, list):
+        found = []
+        for i in range(max(len(direct), len(mcp))):
+            item = f"{path}[{i}]"
+            if i >= len(mcp):
+                found.append(difference(item, "missing", direct[i], None))
+            elif i >= len(direct):
+                found.append(difference(item, "extra", None, mcp[i]))
+            else:
+                found += find_differences(direct[i], mcp[i], item)
+        return found
+    # type(), a nie samo ==, bo w Pythonie 97 == 97.0 i True == 1.
+    if type(direct) is type(mcp) and direct == mcp:
+        return []
+    if path.endswith("_grosze") and (type(mcp) is not int or mcp * 100 == direct):
+        kind = "unit"
+    elif differs_only_in_type(direct, mcp):
+        kind = "type"
+    else:
+        kind = "changed"
+    return [difference(path, kind, direct, mcp)]
+
 
 def compare_call(direct, mcp) -> dict:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: compare_call")
+    differences = find_differences(direct, mcp, "")
+    return {"same": not differences, "differences": differences}
