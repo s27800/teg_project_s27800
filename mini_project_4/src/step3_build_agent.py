@@ -119,8 +119,9 @@ def build_tools(deps: AgentDeps) -> list[BaseTool]:
         discount_pct: rabat w procentach (0-100).
         margin_after_pct: marża PO rabacie w procentach; pomiń, jeśli jej nie podano, i nie zgaduj.
         Pozostałe argumenty ustaw na true tylko wtedy, gdy wynika to z pytania: clearance (wyprzedaż końcówek),
-        strategic_account (klient strategiczny), competitor_offer (udokumentowana oferta konkurencji),
-        contractual_volume_rebate (rabat wolumenowy zapisany w umowie z klientem)."""
+        strategic_account (tylko gdy użytkownik wprost nazwał klienta strategicznym; znana nazwa sieci nie
+        wystarczy), competitor_offer (udokumentowana oferta konkurencji), contractual_volume_rebate (rabat
+        wolumenowy zapisany w umowie z klientem)."""
         return compute_tools.check_discount_policy(
             deps.config, discount_pct, margin_after_pct, clearance, strategic_account, competitor_offer,
             contractual_volume_rebate).model_dump(mode="json")
