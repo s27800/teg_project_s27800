@@ -107,11 +107,15 @@ def calculate_otif_penalty(otif_pct: float, target_pct: float, rate_per_full_poi
     full_points = int(shortfall)  # liczą się tylko pełne punkty: 0,99 to jeszcze 0
     uncapped = full_points * exact(rate_per_full_point_pct)
     penalty_pct = min(uncapped, exact(cap_pct))
+    penalty = round_grosze(exact(invoice_grosze) * penalty_pct / 100)  # jedyne zaokrąglenie
     return PenaltyCalculation(
         status="ok", otif_pct=otif_pct, target_pct=target_pct, rate_per_full_point_pct=rate_per_full_point_pct,
         cap_pct=cap_pct, invoice_grosze=invoice_grosze, shortfall_points=float(shortfall), full_points=full_points,
         penalty_pct_uncapped=float(uncapped), penalty_pct=float(penalty_pct),
-        penalty_grosze=round_grosze(exact(invoice_grosze) * penalty_pct / 100))  # jedyne zaokrąglenie
+        penalty_grosze=penalty,
+        # Bez tego zdania model potrafi odpowiedzieć „tak, kara się należy” i dopiero potem podać 0 PLN.
+        # Zero z innego powodu (np. faktura 0 groszy) nie znaczy, że OTIF był dobry, więc komunikatu nie ma.
+        message=None if full_points else "OTIF nie jest niższy od celu o pełny punkt procentowy, więc przy stawce za pełne punkty kary nie ma")
 
 
 def check_discount_policy(config: Config, discount_pct: float, margin_after_pct: float | None = None,
