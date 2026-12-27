@@ -30,6 +30,10 @@ Prompt MP5 (PINNED) każe odczytywać „prześlij to” jako zmianę wniosku. G
 
 Rozmowy wzorcowe kursu tego nie obejmują: w C2 „Prześlij to.” pada, gdy nie ma jeszcze żadnego wniosku. Zabezpieczenie dodane w MP3 też nie, bo dotyczy tylko niezapisanego nowego wniosku. Jak często myli się prawdziwy model, pokaże próba na żywo (decyzja 1).
 
+Wynik próby (2026-12-27, 6 rozmów, model `gpt-5.4-mini`): we wszystkich model uznał inne zamówienie za zmianę starego wniosku. W 4 rozmowach zatwierdził je za niski szczebel, w jednej we wniosku została fałszywa „oferta konkurencji”, a w jednej program przejął starą marżę bez pytania.
+
+Poprawka w kroku 3 MP3: gdy „zmiana” podaje innego klienta lub produkt, a wyjątek albo marża przeszłyby ze starego wniosku bez wzmianki w wiadomości, program traktuje ją jako nowy wniosek i zapisuje w stanie `request_action="new"` zamiast odczytu LLM-a. Tak samo nowy wniosek definiuje prompt („inne zamówienie, klient lub produkt”). Nowy wniosek nie dziedziczy wyjątków, więc niepotrzebne zadziałanie reguły może podnieść wymagany szczebel, ale go nie obniży, a o niepodaną marżę program zapyta.
+
 ## Agenci
 
 | Moment | Agent | Zadanie | W tle? | Na co czeka / kto czeka na wynik | Dlaczego agent |
@@ -55,10 +59,12 @@ Rozmowy wzorcowe kursu tego nie obejmują: w C2 „Prześlij to.” pada, gdy ni
 
 - Sześć testów czasu życia serwera (awaria, zawieszenie, wymuszone zakończenie) działa tylko w systemach POSIX, więc na Windowsie i w naszym CI są pomijane. Dotyczą gotowego kodu kursu.
 - T1 i zmyślona flaga klienta strategicznego z MP4 mogą się powtórzyć: MCP zmienia transport, a nie rozumowanie modelu.
+- Poprawka w kroku 3 MP3 nie rozpozna innego zamówienia, gdy w wiadomości albo w zapisanym wniosku brakuje klienta i produktu lub gdy są takie same. Nie zatrzyma też wyjątku, który model sam przepisze do nowej wiadomości, ani przejętego po cichu samego rabatu. Osoba zatwierdzająca widzi wtedy na pauzie pełne warunki, razem z wyjątkiem.
+- Wniosek uznany za nowy traci też klienta, produkt i rabat, których wiadomość nie powtórzyła. Bez rabatu nie zostanie zapisany: program poprosi o podanie całości, a potem może jeszcze zapytać, czy to nowy wniosek. Poprawka samego klienta wymaga więc podania klienta razem z rabatem; odpowiedź „zmiana” nie wystarczy.
 - Zgodność z kroku 2 sprawdza połączenie, a nie poprawność biznesową.
 - Akceptacje pozostają symulacją: asystent nie sprawdza, kto odpowiada.
 
 ## Decyzje dla użytkownika
 
-1. **Próba „Prześlij to.” na żywo.** Rekomendacja: 4 krótkie rozmowy (12 wiadomości, około 1,5 centa) po ocenie całego asystenta. Jeśli błąd wystąpi, zaproponuję poprawkę w kroku 3 MP3 (dopytanie, którego rabatu dotyczy wiadomość) i poproszę o osobną zgodę. Alternatywa: tylko opisać ryzyko w PR-ze. Decyzja (2026-12-27): według rekomendacji.
+1. **Próba „Prześlij to.” na żywo.** Rekomendacja: 4 krótkie rozmowy (12 wiadomości, około 1,5 centa) po ocenie całego asystenta. Jeśli błąd wystąpi, zaproponuję poprawkę w kroku 3 MP3 (dopytanie, którego rabatu dotyczy wiadomość) i poproszę o osobną zgodę. Alternatywa: tylko opisać ryzyko w PR-ze. Decyzja (2026-12-27): według rekomendacji. Po próbie, rozszerzonej do 6 rozmów, zamiast dopytania wybrano nowy wniosek: przy tak częstym odczycie pytanie padałoby niemal za każdym razem (zgoda 2026-12-27).
 2. **Opisy narzędzi.** Rekomendacja: te same co w MP4, pobrane z jego kodu, razem ze wskazówką o OTIF. Alternatywa: osobne opisy w kroku 1, które można zmieniać niezależnie, ale porównanie z MP4 mierzyłoby wtedy dwie zmiany naraz. Decyzja (2026-12-27): według rekomendacji.

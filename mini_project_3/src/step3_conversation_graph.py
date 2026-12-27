@@ -75,7 +75,7 @@ from langchain_core.messages import AIMessage
 from langgraph.graph import END, START, StateGraph
 
 from helpers.text_pl import number
-from helpers.workflow import CopilotDeps, CopilotState, Decision, DiscountRequest
+from helpers.workflow import CopilotDeps, CopilotState, Decision, DiscountRequest, Turn
 from mini_project_2.src.step2_answer_question import answer_question, short_error
 from mini_project_3.src.step1_required_approvers import EXCEPTION_NAMES, required_approvers
 from mini_project_3.src.step2_understand_turn import given_fields, understand_turn, update_request
@@ -122,13 +122,31 @@ def follows_unsaved_request(state: CopilotState) -> bool:
     return previous.kind != "approval_request" or state.get("status") == "error"
 
 
+def is_other_order(current: DiscountRequest, turn: Turn) -> bool:
+    """Czy „zmiana” dotyczy innego klienta lub produktu, a po cichu przejęłaby wyjątek albo marżę zapisanego wniosku?"""
+    given = given_fields(turn)
+
+    def differs(field: str) -> bool:
+        old, new = getattr(current, field), given.get(field)
+        return bool(old and new) and old.strip().casefold() != new.strip().casefold()
+
+    inherits_exception = any(getattr(current, flag) and flag not in given for flag in EXCEPTION_NAMES)
+    inherits_margin = current.margin_after_pct is not None and "margin_after_pct" not in given
+    return (differs("customer") or differs("product")) and (inherits_exception or inherits_margin)
+
+
 def conversation_nodes(deps: CopilotDeps) -> dict:
     def understand(state: CopilotState) -> dict:
         *history, latest = state["messages"]
         turn = understand_turn(history, latest.content, deps.llm, deps.config)
-        if turn.kind == "approval_request" and turn.request_action == "update" and follows_unsaved_request(state):
-            # „Zmiana” dotyczy pewnie niezapisanego zamówienia, a odziedziczyłaby dane starego. "none" każe o to zapytać.
-            turn = turn.model_copy(update={"request_action": "none"})
+        current = state.get("request")
+        if turn.kind == "approval_request" and turn.request_action == "update" and current is not None:
+            if follows_unsaved_request(state):
+                # „Zmiana” dotyczy pewnie niezapisanego zamówienia, a odziedziczyłaby dane starego. "none" każe o to zapytać.
+                turn = turn.model_copy(update={"request_action": "none"})
+            elif is_other_order(current, turn):
+                # Nowy wniosek niczego nie dziedziczy, więc pomyłka może najwyżej podnieść wymagany szczebel.
+                turn = turn.model_copy(update={"request_action": "new"})
         return {"turn": turn, "decision": None, "record": None, "error": None}
 
     def answer_documents(state: CopilotState) -> dict:
