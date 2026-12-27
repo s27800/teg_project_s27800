@@ -49,5 +49,16 @@ from helpers.assistant import agent_trace_envelope
 
 
 def answer_with_tools(deps: AgentDeps, tools: list):
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: answer_with_tools")
+    agent = create_agent(deps.llm, tools, system_prompt=deps.config.get("prompts.agent_system"),
+                         middleware=[tool_errors()])
+
+    def node(state: dict) -> dict:
+        # Budżet powstaje tutaj, a nie obok agenta: wspólny wyczerpałby się po kilku turach rozmowy.
+        trace = run_question(agent, state["turn"].standalone, Budget.from_config(deps.config))
+        # Odpowiedź spóźniona względem limitu też jest pokazywana, ale tura pozostaje błędem.
+        reply = trace.answer or ("Przepraszam, nie udało się przygotować odpowiedzi: "
+                                 f"{trace.error or 'model zwrócił pustą odpowiedź'}.")
+        return {"status": "answered" if trace.status == "answered" else "error", "error": trace.error,
+                "messages": [AIMessage(reply)], "record": agent_trace_envelope(trace)}
+
+    return node
