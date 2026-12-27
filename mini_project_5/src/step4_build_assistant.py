@@ -41,11 +41,14 @@ NA KONIEC SPRAWDŹ KOD POLECENIEM
 
 from helpers.agent_trace import AgentDeps
 from helpers.assistant import assistant_config, replace_node
-from helpers.workflow import CopilotDeps, new_checkpointer
+from helpers.workflow import CopilotDeps
 from mini_project_3.src.step4_copilot_graph import build_copilot_graph
 from mini_project_5.src.step3_answer_with_tools import answer_with_tools
 
 
 def build_assistant(llm, tools: list, config, checkpointer):
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: build_assistant")
+    config = assistant_config(config)  # kopia: od tego miejsca nikt nie używa otrzymanej konfiguracji
+    copilot = build_copilot_graph(CopilotDeps(llm=llm, store=None, config=config), checkpointer)
+    # Bez indeksu i danych firmy: do dokumentów i danych prowadzą tylko narzędzia MCP.
+    answer = answer_with_tools(AgentDeps(llm=llm, store=None, data=None, config=config), tools)
+    return replace_node(copilot, "answer_documents", answer, checkpointer)
