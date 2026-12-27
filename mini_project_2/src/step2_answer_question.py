@@ -66,7 +66,7 @@ DOC_ID = re.compile(r"([A-Z]{2,4}-[0-9]{3})(?:#CTX[0-9]{3})?")  # po zamianie na
 MAX_ERROR_LENGTH = 200
 
 
-def normalise_citation(raw: str) -> str:
+def _normalise_citation(raw: str) -> str:
     """Samo id dokumentu, jeśli całe odwołanie ma dozwoloną formę; inne zostaje, żeby dalej było nieprawidłowe."""
     text = raw.strip().upper()
     inner = text[1:-1].strip() if text.startswith("[") and text.endswith("]") else text
@@ -95,6 +95,6 @@ def answer_question(question: str, vector_store: VectorStore, llm: BaseChatModel
     if not isinstance(reply, Answer):
         record.error = f"Model nie zwrócił obiektu Answer (otrzymano: {type(reply).__name__})"
         return record
-    citations = list(dict.fromkeys(normalise_citation(citation) for citation in reply.citations))
+    citations = list(dict.fromkeys(_normalise_citation(citation) for citation in reply.citations))
     record.output = reply.model_copy(update={"citations": citations})
     return record

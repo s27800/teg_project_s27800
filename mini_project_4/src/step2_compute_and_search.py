@@ -66,7 +66,7 @@ NA KONIEC SPRAWDŹ KOD POLECENIEM
 """
 
 import math
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 from helpers.company import Passage, PenaltyCalculation, PolicyCheck, SearchResult
 from helpers.config import Config
@@ -76,42 +76,63 @@ from mini_project_1.src.step5_search import search
 from mini_project_3.src.step1_required_approvers import required_approvers
 
 
-def exact(value) -> Decimal | None:
+# Każda liczba mieszcząca się w typie float ma najwyżej 309 cyfr przed przecinkiem i 324 miejsca po nim.
+# Domyślne 28 cyfr zaokrąglałoby po cichu bardzo duże kwoty, a przy fakturze 10**30 groszy zgłaszało wyjątek.
+PRECISION = 1000
+
+
+def _exact(value) -> Decimal | None:
     """Dokładna wartość dziesiętna skończonej liczby; None dla wszystkiego innego, także dla True i False."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return Decimal(str(value))
+    try:
+        return Decimal(str(value)) if math.isfinite(value) else None
+    except OverflowError:  # int spoza zakresu float: przesłany przez MCP jako float też nie byłby skończony
+        return None
 
 
-def input_problem(field: str, value, low: int, high: int | None, whole: bool = False) -> str | None:
+def _input_problem(field: str, value, low: int, high: int | None, whole: bool = False) -> str | None:
     """Co jest nie tak z wartością wejściową albo None. Komunikat jest taki sam dla 101 i 101.0."""
-    number = exact(value)
-    if number is not None and number >= low and (high is None or number <= high) and not (whole and number % 1):
+    number = _exact(value)
+    if number is not None and number >= low and (high is None or number <= high) and not (whole and number != number.to_integral_value()):
         return None
     expected = f"{'całkowitą liczbę groszy' if whole else 'liczbę'} {f'od {low}' if high is None else f'od {low} do {high}'}"
-    shown = "brak wartości" if value is None else f"otrzymano {value if number is None else format(number.normalize(), 'f').replace('.', ',')}"
+    if value is None:
+        shown = "brak wartości"
+    elif number is not None:
+        shown = f"otrzymano {format(number.normalize(), 'f').replace('.', ',')}"
+    elif isinstance(value, int) and not isinstance(value, bool):
+        shown = "otrzymano liczbę poza obsługiwanym zakresem"
+    else:
+        shown = f"otrzymano {value}"
     return f"{field}: podaj {expected}, {shown}"
 
 
 def calculate_otif_penalty(otif_pct: float, target_pct: float, rate_per_full_point_pct: float,
                            cap_pct: float, invoice_grosze: int) -> PenaltyCalculation:
-    problems = [input_problem("otif_pct", otif_pct, 0, 100),
-                input_problem("target_pct", target_pct, 0, 100),
-                input_problem("rate_per_full_point_pct", rate_per_full_point_pct, 0, None),
-                input_problem("cap_pct", cap_pct, 0, 100),
-                input_problem("invoice_grosze", invoice_grosze, 0, None, whole=True)]
+    problems = [_input_problem("otif_pct", otif_pct, 0, 100),
+                _input_problem("target_pct", target_pct, 0, 100),
+                _input_problem("rate_per_full_point_pct", rate_per_full_point_pct, 0, None),
+                _input_problem("cap_pct", cap_pct, 0, 100),
+                _input_problem("invoice_grosze", invoice_grosze, 0, None, whole=True)]
     if any(problems):
         return PenaltyCalculation(status="invalid_request", message="; ".join(filter(None, problems)))
 
-    shortfall = max(exact(target_pct) - exact(otif_pct), Decimal(0))
-    full_points = int(shortfall)  # liczą się tylko pełne punkty: 0,99 to jeszcze 0
-    uncapped = full_points * exact(rate_per_full_point_pct)
-    penalty_pct = min(uncapped, exact(cap_pct))
+    invoice = _exact(invoice_grosze)
+    with localcontext(prec=PRECISION):
+        shortfall = max(_exact(target_pct) - _exact(otif_pct), Decimal(0))
+        full_points = int(shortfall)  # liczą się tylko pełne punkty: 0,99 to jeszcze 0
+        uncapped = full_points * _exact(rate_per_full_point_pct)
+        penalty_pct = min(uncapped, _exact(cap_pct))
+        penalty = round_grosze(invoice * penalty_pct / 100)  # jedyne zaokrąglenie
     return PenaltyCalculation(
         status="ok", otif_pct=otif_pct, target_pct=target_pct, rate_per_full_point_pct=rate_per_full_point_pct,
-        cap_pct=cap_pct, invoice_grosze=invoice_grosze, shortfall_points=float(shortfall), full_points=full_points,
+        cap_pct=cap_pct, invoice_grosze=int(invoice), shortfall_points=float(shortfall), full_points=full_points,
         penalty_pct_uncapped=float(uncapped), penalty_pct=float(penalty_pct),
-        penalty_grosze=round_grosze(exact(invoice_grosze) * penalty_pct / 100))  # jedyne zaokrąglenie
+        penalty_grosze=penalty,
+        # Bez tego zdania model potrafi odpowiedzieć „tak, kara się należy” i dopiero potem podać 0 PLN.
+        # Zero z innego powodu (np. faktura 0 groszy) nie znaczy, że OTIF był dobry, więc komunikatu nie ma.
+        message=None if full_points else "OTIF nie jest niższy od celu o pełny punkt procentowy, więc przy stawce za pełne punkty kary nie ma")
 
 
 def check_discount_policy(config: Config, discount_pct: float, margin_after_pct: float | None = None,

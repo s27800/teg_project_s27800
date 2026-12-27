@@ -70,7 +70,7 @@ from mini_project_3.src.step3_conversation_graph import conversation_builder, de
 MARGIN_QUESTION = "Ile procent wyniesie marża po rabacie? Podaj liczbę, np. 7,5, albo anuluj wniosek."
 
 
-def with_margin(request: DiscountRequest, answer, config) -> DiscountRequest | None:
+def _with_margin(request: DiscountRequest, answer, config) -> DiscountRequest | None:
     """Wniosek uzupełniony o marżę albo None, gdy odpowiedź nie jest marżą, którą przyjmą reguły."""
     if isinstance(answer, bool) or not isinstance(answer, (int, float)):
         return None
@@ -92,7 +92,7 @@ def build_copilot_graph(deps: CopilotDeps, checkpointer):
         if answer == "cancel":
             reply = f"Wniosek anulowany: wersja {request.revision}, {describe(request)}. Nie podano marży po rabacie."
             return {"status": "cancelled", "messages": [AIMessage(reply)]}
-        completed = with_margin(request, answer, deps.config)
+        completed = _with_margin(request, answer, deps.config)
         if completed is None:
             return {}
         said = HumanMessage(f"Marża po rabacie: {number(completed.margin_after_pct)}%")
