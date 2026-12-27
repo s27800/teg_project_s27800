@@ -50,7 +50,7 @@ TOLERANCE = 0.01
 STAGES = ("route", "fields", "request", "approvers", "pauses", "status")
 
 
-def same_value(expected, actual) -> bool:
+def _same_value(expected, actual) -> bool:
     if isinstance(expected, bool) or isinstance(actual, bool):
         return expected is actual  # w Pythonie True == 1, a flaga to nie liczba
     if isinstance(expected, (int, float)) and isinstance(actual, (int, float)):
@@ -58,20 +58,20 @@ def same_value(expected, actual) -> bool:
     return expected == actual
 
 
-def same_fields(expected: dict, actual: dict | None) -> bool:
+def _same_fields(expected: dict, actual: dict | None) -> bool:
     """Brak całego słownika albo klucza to błąd, także gdy wzorzec oczekuje null."""
-    return actual is not None and all(field in actual and same_value(value, actual[field]) for field, value in expected.items())
+    return actual is not None and all(field in actual and _same_value(value, actual[field]) for field, value in expected.items())
 
 
-def check_stages(entry: dict, expect: dict) -> dict[str, bool]:
+def _check_stages(entry: dict, expect: dict) -> dict[str, bool]:
     """Wynik każdego etapu, który wzorzec tej tury zawiera."""
     checks = {}
     if "kind" in expect:
-        checks["route"] = same_fields({"kind": expect["kind"]}, entry["turn"])
+        checks["route"] = _same_fields({"kind": expect["kind"]}, entry["turn"])
     if "fields" in expect:
-        checks["fields"] = same_fields(expect["fields"], entry["turn"])
+        checks["fields"] = _same_fields(expect["fields"], entry["turn"])
     if "request" in expect:
-        checks["request"] = same_fields(expect["request"], entry["request"])
+        checks["request"] = _same_fields(expect["request"], entry["request"])
     if "approvers" in expect:
         checks["approvers"] = entry["approvers"] == expect["approvers"]
     if "pauses" in expect:
@@ -81,19 +81,19 @@ def check_stages(entry: dict, expect: dict) -> dict[str, bool]:
     return checks
 
 
-def is_error(entry: dict) -> bool:
+def _is_error(entry: dict) -> bool:
     return entry["status"] == "error" or (entry["turn"] or {}).get("kind") == "error"
 
 
 def score_transcript(turns: list[dict], gold: list[dict]) -> dict:
     if len(turns) != len(gold):
         raise ValueError(f"zapis rozmowy ma {len(turns)} tur, a wzorzec {len(gold)}; każde porównanie byłoby przesunięte")
-    results = [check_stages(entry, expect) for entry, expect in zip(turns, gold, strict=True)]
+    results = [_check_stages(entry, expect) for entry, expect in zip(turns, gold, strict=True)]
     score: dict = {}
     for stage in STAGES:
         scored = [checks[stage] for checks in results if stage in checks]
         score[stage] = [sum(scored), len(scored)]
-    score["errors"] = sum(is_error(entry) for entry in turns)
+    score["errors"] = sum(_is_error(entry) for entry in turns)
     score["details"] = [{"user": entry["user"], "wrong": [stage for stage in STAGES if checks.get(stage) is False]}
                         for entry, checks in zip(turns, results, strict=True)]
     return score

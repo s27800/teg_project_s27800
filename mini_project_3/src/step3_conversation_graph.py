@@ -102,7 +102,7 @@ def describe(request: DiscountRequest) -> str:
     return ", ".join(parts)
 
 
-def explain(request: DiscountRequest, decision: Decision) -> str:
+def _explain(request: DiscountRequest, decision: Decision) -> str:
     lines = [f"{describe(request)}. Wymagana akceptacja: {', '.join(decision.approvers)}."]
     lines += [f"- {reason}" for reason in decision.reasons]
     if not decision.margin_checked and not request.clearance:
@@ -110,11 +110,11 @@ def explain(request: DiscountRequest, decision: Decision) -> str:
     return "\n".join(lines)
 
 
-def failure(error: str, reply: str) -> dict:
+def _failure(error: str, reply: str) -> dict:
     return {"status": "error", "error": error, "messages": [AIMessage(reply)]}
 
 
-def follows_unsaved_request(state: CopilotState) -> bool:
+def _follows_unsaved_request(state: CopilotState) -> bool:
     """Czy poprzednia wiadomość zaczynała nowy wniosek, który nie zastąpił zapisanego (np. brakowało rabatu)?"""
     previous = state.get("turn")
     if previous is None or state.get("request") is None or previous.request_action != "new":
@@ -122,7 +122,7 @@ def follows_unsaved_request(state: CopilotState) -> bool:
     return previous.kind != "approval_request" or state.get("status") == "error"
 
 
-def is_other_order(current: DiscountRequest, turn: Turn) -> bool:
+def _is_other_order(current: DiscountRequest, turn: Turn) -> bool:
     """Czy „zmiana” dotyczy innego klienta lub produktu, a po cichu przejęłaby wyjątek albo marżę zapisanego wniosku?"""
     given = given_fields(turn)
 
@@ -141,10 +141,10 @@ def conversation_nodes(deps: CopilotDeps) -> dict:
         turn = understand_turn(history, latest.content, deps.llm, deps.config)
         current = state.get("request")
         if turn.kind == "approval_request" and turn.request_action == "update" and current is not None:
-            if follows_unsaved_request(state):
+            if _follows_unsaved_request(state):
                 # „Zmiana” dotyczy pewnie niezapisanego zamówienia, a odziedziczyłaby dane starego. "none" każe o to zapytać.
                 turn = turn.model_copy(update={"request_action": "none"})
-            elif is_other_order(current, turn):
+            elif _is_other_order(current, turn):
                 # Nowy wniosek niczego nie dziedziczy, więc pomyłka może najwyżej podnieść wymagany szczebel.
                 turn = turn.model_copy(update={"request_action": "new"})
         return {"turn": turn, "decision": None, "record": None, "error": None}
@@ -154,9 +154,9 @@ def conversation_nodes(deps: CopilotDeps) -> dict:
         try:
             record = answer_question(state["turn"].standalone, deps.store, deps.llm, deps.config)
         except Exception as exc:  # błąd modelu jest już w rekordzie, więc tu trafia tylko wyszukiwanie
-            return failure(short_error(exc), reply)
+            return _failure(short_error(exc), reply)
         if record.error or record.output is None:
-            return {**failure(record.error or "brak odpowiedzi modelu", reply), "record": record.model_dump()}
+            return {**_failure(record.error or "brak odpowiedzi modelu", reply), "record": record.model_dump()}
         return {"status": "answered", "record": record.model_dump(), "messages": [AIMessage(record.output.answer)]}
 
     def answer_policy(state: CopilotState) -> dict:
@@ -168,8 +168,8 @@ def conversation_nodes(deps: CopilotDeps) -> dict:
         try:
             decision = required_approvers(request, deps.config)
         except ValueError as exc:
-            return failure(str(exc), str(exc))
-        return {"status": "answered", "decision": decision, "messages": [AIMessage(f"Sprawdzam: {explain(request, decision)}")]}
+            return _failure(str(exc), str(exc))
+        return {"status": "answered", "decision": decision, "messages": [AIMessage(f"Sprawdzam: {_explain(request, decision)}")]}
 
     def start_cycle(state: CopilotState) -> dict:
         """Jedyne miejsce, w którym zaczyna się cykl życia wniosku: świeży status i świeże akceptacje."""
@@ -186,7 +186,7 @@ def conversation_nodes(deps: CopilotDeps) -> dict:
                 reply.append("Niczego nie zapisano. Podaj nowy wniosek jeszcze raz w całości, z rabatem i marżą.")
             if current is not None:
                 reply.append(f"Ostatni zapisany wniosek pozostaje bez zmian: {describe(current)}.")
-            return failure(str(exc), " ".join(reply))
+            return _failure(str(exc), " ".join(reply))
         approvals = state.get("approvals") or {}
         resubmitted = turn.request_action != "new" and request == current  # nowe zamówienie nie przejmuje cudzej zgody
         fully_approved = all(approvals.get(role) == "approved" for role in required)
@@ -200,7 +200,7 @@ def conversation_nodes(deps: CopilotDeps) -> dict:
     def decide(state: CopilotState) -> dict:
         request = state["request"]
         decision = required_approvers(request, deps.config)
-        reply = f"Wniosek, wersja {request.revision}: {explain(request, decision)}"
+        reply = f"Wniosek, wersja {request.revision}: {_explain(request, decision)}"
         return {"decision": decision, "messages": [AIMessage(reply)]}
 
     def reply_other(state: CopilotState) -> dict:
@@ -214,7 +214,7 @@ def conversation_nodes(deps: CopilotDeps) -> dict:
         return {"status": "answered", "messages": [AIMessage(reply)]}
 
     def reply_error(state: CopilotState) -> dict:
-        return failure("nie udało się odczytać wiadomości", "Nie udało mi się zrozumieć tej wiadomości. Napisz ją, proszę, inaczej.")
+        return _failure("nie udało się odczytać wiadomości", "Nie udało mi się zrozumieć tej wiadomości. Napisz ją, proszę, inaczej.")
 
     return {
         "understand": understand,

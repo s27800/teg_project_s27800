@@ -60,7 +60,7 @@ EXCEPTION_NAMES = {"clearance": "wyprzedaż końcówek", "strategic_account": "k
                    "competitor_offer": "oferta konkurencji"}
 
 
-def check_percent(value: float | None, label: str, field: str, low: int, high: int) -> None:
+def _check_percent(value: float | None, label: str, field: str, low: int, high: int) -> None:
     if value is None:
         raise ValueError(f"{label} ({field}): brak wartości; podaj liczbę od {low} do {high}")
     if not math.isfinite(value) or not low <= value <= high:
@@ -68,7 +68,7 @@ def check_percent(value: float | None, label: str, field: str, low: int, high: i
         raise ValueError(f"{label} ({field}): podaj liczbę od {low} do {high}, otrzymano {shown}")
 
 
-def approved_by(roles: list[str]) -> str:
+def _approved_by(roles: list[str]) -> str:
     return f"{'zatwierdza' if len(roles) == 1 else 'zatwierdzają'}: {' i '.join(roles)}"
 
 
@@ -76,15 +76,15 @@ def required_approvers(request: DiscountRequest, config: Config) -> Decision:
     policy = config.get("policy")
     bands, floor, floor_role = policy["bands"], policy["margin_floor"], policy["floor_role"]
     discount, margin = request.discount_pct, request.margin_after_pct
-    check_percent(discount, "rabat", "discount_pct", 0, 100)
+    _check_percent(discount, "rabat", "discount_pct", 0, 100)
     if margin is not None:
-        check_percent(margin, "marża po rabacie", "margin_after_pct", -100, 100)
+        _check_percent(margin, "marża po rabacie", "margin_after_pct", -100, 100)
 
     # Poziom uprawnień to pozycja przedziału w tabeli: im dalej, tym wyższy.
     level = next(i for i, band in enumerate(bands) if discount <= band["up_to"])
     roles = bands[level]["roles"]
     reasons = [f"rabat {number(discount)}% mieści się w przedziale do {number(bands[level]['up_to'])}%; "
-               f"{approved_by(roles)} (tabela POL-001)"]
+               f"{_approved_by(roles)} (tabela POL-001)"]
 
     level_of = {tuple(band["roles"]): i for i, band in enumerate(bands)}
     for name, exception in policy["exceptions"].items():
@@ -92,7 +92,7 @@ def required_approvers(request: DiscountRequest, config: Config) -> Decision:
         if applies and level_of[tuple(exception["roles"])] < level:
             level, roles = level_of[tuple(exception["roles"])], exception["roles"]
             reasons.append(f"wyjątek „{EXCEPTION_NAMES[name]}” (do {number(exception['cap'])}%) obniża wymagany poziom; "
-                           f"zamiast tego {approved_by(roles)} (wyjątki POL-001)")
+                           f"zamiast tego {_approved_by(roles)} (wyjątki POL-001)")
 
     approvers = list(roles)  # kopia: lista ról w konfiguracji nie może się zmienić
     if margin is not None and margin < floor:

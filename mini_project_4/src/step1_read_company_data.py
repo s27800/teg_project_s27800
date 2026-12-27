@@ -74,18 +74,18 @@ from helpers.company import (CompanyData, ContractTermsResult, InvoiceResult, Ot
                              is_month, month_range)
 
 
-def identify(data: CompanyData, supplier: str) -> dict[str, str]:
+def _identify(data: CompanyData, supplier: str) -> dict[str, str]:
     """Kanoniczny identyfikator i nazwa dostawcy jako pola rekordu; pusty słownik, gdy dostawca jest nieznany."""
     supplier_id = data.resolve_supplier(supplier)
     return {} if supplier_id is None else {"supplier_id": supplier_id, "supplier": data.suppliers[supplier_id]}
 
 
-def unknown(supplier: str) -> str:
+def _unknown(supplier: str) -> str:
     return f"nieznany albo niejednoznaczny dostawca „{supplier}”; podaj identyfikator albo pełną nazwę"
 
 
 def get_supplier_otif(data: CompanyData, supplier: str, from_month: str, to_month: str) -> OtifResult:
-    known = identify(data, supplier)
+    known = _identify(data, supplier)
     base = {**known, "requested": {"from": from_month, "to": to_month}}
     if not (is_month(from_month) and is_month(to_month)):
         return OtifResult(status="invalid_request", **base,
@@ -94,7 +94,7 @@ def get_supplier_otif(data: CompanyData, supplier: str, from_month: str, to_mont
         return OtifResult(status="invalid_request", **base,
                           message=f"początek okresu ({from_month}) jest późniejszy niż koniec ({to_month})")
     if not known:
-        return OtifResult(status="unknown_supplier", **base, message=unknown(supplier))
+        return OtifResult(status="unknown_supplier", **base, message=_unknown(supplier))
 
     observations, missing = [], []
     for month in month_range(from_month, to_month):
@@ -109,12 +109,12 @@ def get_supplier_otif(data: CompanyData, supplier: str, from_month: str, to_mont
 
 
 def get_invoice_value(data: CompanyData, supplier: str, month: str) -> InvoiceResult:
-    known = identify(data, supplier)
+    known = _identify(data, supplier)
     base = {**known, "month": month}
     if not is_month(month):
         return InvoiceResult(status="invalid_request", **base, message=f"miesiąc musi mieć format YYYY-MM, otrzymano „{month}”")
     if not known:
-        return InvoiceResult(status="unknown_supplier", **base, message=unknown(supplier))
+        return InvoiceResult(status="unknown_supplier", **base, message=_unknown(supplier))
     invoiced_grosze = data.invoices.get((known["supplier_id"], month))
     if invoiced_grosze is None:
         return InvoiceResult(status="no_data", **base, message=f"brak faktury za {month}")
@@ -122,7 +122,7 @@ def get_invoice_value(data: CompanyData, supplier: str, month: str) -> InvoiceRe
 
 
 def get_contract_terms(data: CompanyData, supplier: str) -> ContractTermsResult:
-    known = identify(data, supplier)
+    known = _identify(data, supplier)
     if known:
         terms = data.terms.get(known["supplier_id"])
         if terms is None:
@@ -133,4 +133,4 @@ def get_contract_terms(data: CompanyData, supplier: str) -> ContractTermsResult:
     other = data.not_otif_contract(supplier)
     if other is not None:
         return ContractTermsResult(status="not_applicable", source_doc_id=other["source_doc_id"], message=other["reason"])
-    return ContractTermsResult(status="unknown_supplier", message=unknown(supplier))
+    return ContractTermsResult(status="unknown_supplier", message=_unknown(supplier))

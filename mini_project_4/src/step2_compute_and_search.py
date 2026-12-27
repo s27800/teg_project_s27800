@@ -81,7 +81,7 @@ from mini_project_3.src.step1_required_approvers import required_approvers
 PRECISION = 1000
 
 
-def exact(value) -> Decimal | None:
+def _exact(value) -> Decimal | None:
     """Dokładna wartość dziesiętna skończonej liczby; None dla wszystkiego innego, także dla True i False."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -91,9 +91,9 @@ def exact(value) -> Decimal | None:
         return None
 
 
-def input_problem(field: str, value, low: int, high: int | None, whole: bool = False) -> str | None:
+def _input_problem(field: str, value, low: int, high: int | None, whole: bool = False) -> str | None:
     """Co jest nie tak z wartością wejściową albo None. Komunikat jest taki sam dla 101 i 101.0."""
-    number = exact(value)
+    number = _exact(value)
     if number is not None and number >= low and (high is None or number <= high) and not (whole and number != number.to_integral_value()):
         return None
     expected = f"{'całkowitą liczbę groszy' if whole else 'liczbę'} {f'od {low}' if high is None else f'od {low} do {high}'}"
@@ -110,20 +110,20 @@ def input_problem(field: str, value, low: int, high: int | None, whole: bool = F
 
 def calculate_otif_penalty(otif_pct: float, target_pct: float, rate_per_full_point_pct: float,
                            cap_pct: float, invoice_grosze: int) -> PenaltyCalculation:
-    problems = [input_problem("otif_pct", otif_pct, 0, 100),
-                input_problem("target_pct", target_pct, 0, 100),
-                input_problem("rate_per_full_point_pct", rate_per_full_point_pct, 0, None),
-                input_problem("cap_pct", cap_pct, 0, 100),
-                input_problem("invoice_grosze", invoice_grosze, 0, None, whole=True)]
+    problems = [_input_problem("otif_pct", otif_pct, 0, 100),
+                _input_problem("target_pct", target_pct, 0, 100),
+                _input_problem("rate_per_full_point_pct", rate_per_full_point_pct, 0, None),
+                _input_problem("cap_pct", cap_pct, 0, 100),
+                _input_problem("invoice_grosze", invoice_grosze, 0, None, whole=True)]
     if any(problems):
         return PenaltyCalculation(status="invalid_request", message="; ".join(filter(None, problems)))
 
-    invoice = exact(invoice_grosze)
+    invoice = _exact(invoice_grosze)
     with localcontext(prec=PRECISION):
-        shortfall = max(exact(target_pct) - exact(otif_pct), Decimal(0))
+        shortfall = max(_exact(target_pct) - _exact(otif_pct), Decimal(0))
         full_points = int(shortfall)  # liczą się tylko pełne punkty: 0,99 to jeszcze 0
-        uncapped = full_points * exact(rate_per_full_point_pct)
-        penalty_pct = min(uncapped, exact(cap_pct))
+        uncapped = full_points * _exact(rate_per_full_point_pct)
+        penalty_pct = min(uncapped, _exact(cap_pct))
         penalty = round_grosze(invoice * penalty_pct / 100)  # jedyne zaokrąglenie
     return PenaltyCalculation(
         status="ok", otif_pct=otif_pct, target_pct=target_pct, rate_per_full_point_pct=rate_per_full_point_pct,
