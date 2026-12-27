@@ -54,8 +54,67 @@ from helpers.company import (ContractTermsResult, InvoiceResult, OtifResult, Pen
                              SearchResult)
 from mini_project_4.src import step1_read_company_data as data_tools
 from mini_project_4.src import step2_compute_and_search as compute_tools
+from mini_project_4.src.step3_build_agent import build_tools
 
 
 def build_server(deps: AgentDeps) -> FastMCP:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: build_server")
+    config = deps.config
+    server = FastMCP("kovalo")
+    # Opisy dla modelu mają jedno źródło: narzędzia agenta z Miniprojektu 4.
+    descriptions = {tool.name: tool.description for tool in build_tools(deps)}
+    # Tylko te pliki da się odczytać; identyfikator od klienta nigdy nie staje się częścią ścieżki.
+    documents = {row["doc_id"]: config.path("paths.corpus_dir") / file
+                 for file, row in load_catalog(config.path("paths.corpus_catalog")).items()}
+
+    def read_only_tool(function):
+        return server.tool(description=descriptions[function.__name__], annotations={"readOnlyHint": True})(function)
+
+    @read_only_tool
+    def search_documents(question: str) -> SearchResult:
+        return compute_tools.search_documents(deps.store, question, config.get("retrieval.top_k"))
+
+    @read_only_tool
+    def get_supplier_otif(supplier: str, from_month: str, to_month: str) -> OtifResult:
+        return data_tools.get_supplier_otif(deps.data, supplier, from_month, to_month)
+
+    @read_only_tool
+    def get_invoice_value(supplier: str, month: str) -> InvoiceResult:
+        return data_tools.get_invoice_value(deps.data, supplier, month)
+
+    @read_only_tool
+    def get_contract_terms(supplier: str) -> ContractTermsResult:
+        return data_tools.get_contract_terms(deps.data, supplier)
+
+    @read_only_tool
+    def calculate_otif_penalty(otif_pct: float, target_pct: float, rate_per_full_point_pct: float,
+                               cap_pct: float, invoice_grosze: int) -> PenaltyCalculation:
+        return compute_tools.calculate_otif_penalty(otif_pct, target_pct, rate_per_full_point_pct, cap_pct,
+                                                    invoice_grosze)
+
+    @read_only_tool
+    def check_discount_policy(discount_pct: float, margin_after_pct: float | None = None, clearance: bool = False,
+                              strategic_account: bool = False, competitor_offer: bool = False,
+                              contractual_volume_rebate: bool = False) -> PolicyCheck:
+        return compute_tools.check_discount_policy(config, discount_pct, margin_after_pct, clearance,
+                                                   strategic_account, competitor_offer, contractual_volume_rebate)
+
+    @server.resource("kovalo://documents/{doc_id}")
+    def document(doc_id: str) -> str:
+        """Pełny tekst dokumentu Kovalo o podanym identyfikatorze, np. CON-103."""
+        if doc_id not in documents:
+            raise ValueError(f"nieznany dokument {doc_id!r}: podaj dokładny identyfikator z katalogu")
+        return documents[doc_id].read_text(encoding="utf-8")
+
+    @server.resource("kovalo://policy/course-v1")
+    def discount_policy() -> str:
+        """Kursowa interpretacja polityki rabatowej (YAML)."""
+        return yaml.safe_dump(config.get("policy"), allow_unicode=True, sort_keys=False)
+
+    @server.prompt()
+    def supplier_review(supplier: str) -> str:
+        """Przegląd dostawcy: warunki umowy, ostatni OTIF i ewentualna kara umowna."""
+        return (f"Przygotuj przegląd dostawcy {supplier}. Podaj warunki jego umowy, ostatni dostępny miesięczny OTIF "
+                "i karę umowną za ten miesiąc, jeśli się należy. Przy każdej liczbie wskaż źródło: dokument albo dane "
+                "firmy. Jeśli czegoś brakuje, napisz to wprost.")
+
+    return server
