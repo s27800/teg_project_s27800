@@ -205,6 +205,12 @@ def conversation_nodes(deps: CopilotDeps) -> dict:
 
     def reply_other(state: CopilotState) -> dict:
         reply = "Jestem do dyspozycji. Możesz zapytać o dokumenty Kovalo albo o rabat."
+        request = state.get("request")
+        if request is not None:
+            # Tu trafia też zmiana, której model nie rozpoznał, więc odpowiedź mówi wprost, że jej nie zapisano.
+            reply += (f" Warunki ostatniego wniosku pozostają bez zmian: {describe(request)}. "
+                      "Jeśli miały się zmienić, napisz, co ma być inne, i podaj rabat. "
+                      "Przy innym kliencie lub produkcie podaj cały wniosek: klienta, produkt, rabat i marżę.")
         return {"status": "answered", "messages": [AIMessage(reply)]}
 
     def reply_error(state: CopilotState) -> dict:
