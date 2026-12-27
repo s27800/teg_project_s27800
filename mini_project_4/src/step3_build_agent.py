@@ -58,10 +58,77 @@ from mini_project_4.src import step2_compute_and_search as compute_tools
 
 
 def build_tools(deps: AgentDeps) -> list[BaseTool]:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: build_tools")
+    # Docstringi czyta model: to jedyne, co wie o narzędziu poza nazwą i typami argumentów.
+    # `deps` pochodzi z domknięcia, więc model nie może go wybrać ani podać.
+
+    @tool
+    def search_documents(question: str) -> dict:
+        """Szuka w dokumentach Kovalo (umowy, polityki, notatki ze spotkań, raporty) i zwraca kilka
+        najbliższych fragmentów: doc_id, chunk_id i tekst. To surowe fragmenty, a nie odpowiedź; brak
+        informacji we fragmentach nie dowodzi, że nie ma jej w dokumentach.
+        question: pełne pytanie lub opis szukanego zapisu, z nazwą firmy, której dotyczy."""
+        return compute_tools.search_documents(deps.store, question, deps.config.get("retrieval.top_k")).model_dump(mode="json")
+
+    @tool
+    def get_supplier_otif(supplier: str, from_month: str, to_month: str) -> dict:
+        """Miesięczny OTIF dostawcy (dostawy na czas i w komplecie, w procentach) za okres od from_month
+        do to_month włącznie. Zwraca observations (miesiąc i otif_pct) oraz missing_months, czyli miesiące
+        bez danych; complete mówi, czy okres jest pełny.
+        Gdy warunek dotyczy kilku kolejnych miesięcy, pobierz cały okres jednym wywołaniem.
+        supplier: identyfikator (SUP-NNN) albo nazwa dostawcy.
+        from_month, to_month: miesiące w formacie YYYY-MM; dla jednego miesiąca podaj dwa razy ten sam."""
+        return data_tools.get_supplier_otif(deps.data, supplier, from_month, to_month).model_dump(mode="json")
+
+    @tool
+    def get_invoice_value(supplier: str, month: str) -> dict:
+        """Wartość faktur dostawcy dla Kovalo za jeden miesiąc: invoiced_grosze, całkowita liczba groszy
+        (100 groszy = 1 PLN). Status no_data oznacza, że za ten miesiąc nie ma faktury.
+        supplier: identyfikator (SUP-NNN) albo nazwa dostawcy. month: miesiąc w formacie YYYY-MM."""
+        return data_tools.get_invoice_value(deps.data, supplier, month).model_dump(mode="json")
+
+    @tool
+    def get_contract_terms(supplier: str) -> dict:
+        """Warunki umowy z dostawcą dotyczące miesięcznego OTIF: cel (otif_target_pct), czy umowa ma klauzulę
+        kary (penalty_clause), stawka za pełny punkt (rate_per_full_point_pct), limit kary (cap_pct), sposób
+        rozliczenia i dokument źródłowy (source_doc_id). Przy penalty_clause=false kara się nie należy.
+        Status not_applicable oznacza, że umowa nie ma warunków miesięcznego OTIF; powód jest w message.
+        Innych zapisów umowy szukaj przez search_documents.
+        supplier: identyfikator (SUP-NNN) albo nazwa firmy."""
+        return data_tools.get_contract_terms(deps.data, supplier).model_dump(mode="json")
+
+    @tool
+    def calculate_otif_penalty(otif_pct: float, target_pct: float, rate_per_full_point_pct: float,
+                               cap_pct: float, invoice_grosze: int) -> dict:
+        """Dokładnie oblicza karę umowną za OTIF z podanych liczb i zwraca wartości pośrednie: niedobór
+        (shortfall_points), pełne punkty (full_points), procent kary przed limitem i po nim oraz kwotę
+        penalty_grosze w groszach (100 groszy = 1 PLN). Tylko liczy: nie sprawdza, czy kara się należy.
+        Użyj go, gdy umowa ma klauzulę kary, z wartościami pobranymi dla tego samego dostawcy i miesiąca.
+        otif_pct: OTIF w procentach, z get_supplier_otif.
+        target_pct, rate_per_full_point_pct, cap_pct: cel, stawka i limit w procentach, z get_contract_terms.
+        invoice_grosze: faktura jako całkowita liczba groszy, z get_invoice_value."""
+        return compute_tools.calculate_otif_penalty(otif_pct, target_pct, rate_per_full_point_pct, cap_pct,
+                                                    invoice_grosze).model_dump(mode="json")
+
+    @tool
+    def check_discount_policy(discount_pct: float, margin_after_pct: float | None = None, clearance: bool = False,
+                              strategic_account: bool = False, competitor_offer: bool = False,
+                              contractual_volume_rebate: bool = False) -> dict:
+        """Sprawdza według polityki rabatowej Kovalo (POL-001), kto musi zatwierdzić rabat dla klienta.
+        Zwraca role (approvers) i uzasadnienia (reasons). To tylko informacja: niczego nie zatwierdza ani nie
+        przesyła. partial=true oznacza, że nie podano marży, więc minimalnej marży nie sprawdzono.
+        discount_pct: rabat w procentach (0-100).
+        margin_after_pct: marża PO rabacie w procentach; pomiń, jeśli jej nie podano, i nie zgaduj.
+        Pozostałe argumenty ustaw na true tylko wtedy, gdy wynika to z pytania: clearance (wyprzedaż końcówek),
+        strategic_account (klient strategiczny), competitor_offer (udokumentowana oferta konkurencji),
+        contractual_volume_rebate (rabat wolumenowy zapisany w umowie z klientem)."""
+        return compute_tools.check_discount_policy(
+            deps.config, discount_pct, margin_after_pct, clearance, strategic_account, competitor_offer,
+            contractual_volume_rebate).model_dump(mode="json")
+
+    return [search_documents, get_supplier_otif, get_invoice_value, get_contract_terms, calculate_otif_penalty,
+            check_discount_policy]
 
 
 def build_agent(deps: AgentDeps):
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: build_agent")
+    return create_agent(deps.llm, build_tools(deps), system_prompt=deps.config.get("prompts.agent_system"),
+                        middleware=[tool_errors()])

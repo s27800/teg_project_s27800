@@ -76,19 +76,66 @@ from mini_project_1.src.step5_search import search
 from mini_project_3.src.step1_required_approvers import required_approvers
 
 
+def exact(value) -> Decimal | None:
+    """Dokładna wartość dziesiętna skończonej liczby; None dla wszystkiego innego, także dla True i False."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return Decimal(str(value))
+
+
+def input_problem(field: str, value, low: int, high: int | None, whole: bool = False) -> str | None:
+    """Co jest nie tak z wartością wejściową albo None. Komunikat jest taki sam dla 101 i 101.0."""
+    number = exact(value)
+    if number is not None and number >= low and (high is None or number <= high) and not (whole and number % 1):
+        return None
+    expected = f"{'całkowitą liczbę groszy' if whole else 'liczbę'} {f'od {low}' if high is None else f'od {low} do {high}'}"
+    shown = "brak wartości" if value is None else f"otrzymano {value if number is None else format(number.normalize(), 'f').replace('.', ',')}"
+    return f"{field}: podaj {expected}, {shown}"
+
+
 def calculate_otif_penalty(otif_pct: float, target_pct: float, rate_per_full_point_pct: float,
                            cap_pct: float, invoice_grosze: int) -> PenaltyCalculation:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: calculate_otif_penalty")
+    problems = [input_problem("otif_pct", otif_pct, 0, 100),
+                input_problem("target_pct", target_pct, 0, 100),
+                input_problem("rate_per_full_point_pct", rate_per_full_point_pct, 0, None),
+                input_problem("cap_pct", cap_pct, 0, 100),
+                input_problem("invoice_grosze", invoice_grosze, 0, None, whole=True)]
+    if any(problems):
+        return PenaltyCalculation(status="invalid_request", message="; ".join(filter(None, problems)))
+
+    shortfall = max(exact(target_pct) - exact(otif_pct), Decimal(0))
+    full_points = int(shortfall)  # liczą się tylko pełne punkty: 0,99 to jeszcze 0
+    uncapped = full_points * exact(rate_per_full_point_pct)
+    penalty_pct = min(uncapped, exact(cap_pct))
+    return PenaltyCalculation(
+        status="ok", otif_pct=otif_pct, target_pct=target_pct, rate_per_full_point_pct=rate_per_full_point_pct,
+        cap_pct=cap_pct, invoice_grosze=invoice_grosze, shortfall_points=float(shortfall), full_points=full_points,
+        penalty_pct_uncapped=float(uncapped), penalty_pct=float(penalty_pct),
+        penalty_grosze=round_grosze(exact(invoice_grosze) * penalty_pct / 100))  # jedyne zaokrąglenie
 
 
 def check_discount_policy(config: Config, discount_pct: float, margin_after_pct: float | None = None,
                           clearance: bool = False, strategic_account: bool = False,
                           competitor_offer: bool = False, contractual_volume_rebate: bool = False) -> PolicyCheck:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: check_discount_policy")
+    if contractual_volume_rebate:
+        return PolicyCheck(status="out_of_scope", message="rabaty wolumenowe zapisane w umowach z klientami podlegają procesowi "
+                                                          "warunków kredytowych i handlowych, a nie tej polityce (POL-001)")
+    try:
+        decision = required_approvers(
+            DiscountRequest(discount_pct=discount_pct, margin_after_pct=margin_after_pct, clearance=clearance,
+                            strategic_account=strategic_account, competitor_offer=competitor_offer), config)
+    except ValueError as exc:
+        return PolicyCheck(status="invalid_request", message=str(exc))
+    return PolicyCheck(status="ok", approvers=decision.approvers, reasons=decision.reasons, version=decision.version,
+                       margin_checked=decision.margin_checked, partial=not decision.margin_checked,
+                       message=None if decision.margin_checked else "nie podano marży po rabacie, więc minimalna marża nie została sprawdzona")
 
 
 def search_documents(store, question: str, k: int) -> SearchResult:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: search_documents")
+    if not question.strip():
+        return SearchResult(status="invalid_request", query=question, message="pytanie jest puste; napisz, czego szukasz")
+    passages = [Passage(doc_id=doc.metadata["doc_id"], chunk_id=doc.metadata["chunk_id"], text=doc.page_content)
+                for doc, _ in search(store, question, k)]
+    if not passages:
+        return SearchResult(status="no_results", query=question, message="nie znaleziono żadnego fragmentu")
+    return SearchResult(status="ok", query=question, passages=passages)

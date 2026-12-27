@@ -58,10 +58,17 @@ def pliki_testow(mp: int, krok: int | None) -> list[Path]:
     return wybrane
 
 
+# UTF-8 tylko dla wyjścia samego pytest. PYTHONIOENCODING odziedziczyłyby też programy uruchamiane
+# w testach, a testy kursu czytają ich wyjście w kodowaniu systemu (w CI to cp1252).
+PYTEST = ("import sys; [s.reconfigure(encoding='utf-8') for s in (sys.stdout, sys.stderr)]; "
+          "import pytest; sys.exit(pytest.main(sys.argv[1:]))")
+
+
 def uruchom(interpreter: str, mp: int, pliki: list[Path]) -> tuple[int, int, str]:
     # PYTHONUTF8=0: na Windowsie test wykryje plik otwarty bez encoding="utf-8".
-    env = {**os.environ, "PYTHONPATH": str(ROOT), "PYTHONUTF8": "0", "PYTHONIOENCODING": "utf-8"}
-    p = subprocess.run([interpreter, "-m", "pytest", "-q", "--no-header", "--color=no", "--tb=short",
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "PYTHONUTF8": "0"}
+    env.pop("PYTHONIOENCODING", None)
+    p = subprocess.run([interpreter, "-c", PYTEST, "-q", "--no-header", "--color=no", "--tb=short",
                         "-p", "no:cacheprovider", *map(str, pliki)],
                        cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     return mp, p.returncode, (p.stdout + p.stderr).strip()

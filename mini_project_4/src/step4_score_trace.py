@@ -73,10 +73,103 @@ NA KONIEC SPRAWDŹ KOD POLECENIEM
 
 import math
 
-from helpers.agent_trace import SOURCE_ORIGINS, AgentGold, Need, Trace, evidence_values
+from helpers.agent_trace import (SOURCE_ORIGINS, AgentGold, GoldCalculation, Need, Trace, TraceEvent,
+                                 evidence_values)
 from helpers.quantities import mentions, numbers_in, same_quantity
 
 
+CALCULATION_INPUTS = ("otif_pct", "target_pct", "rate_per_full_point_pct", "cap_pct", "invoice_grosze")
+
+
+def successful_events(trace: Trace) -> list[TraceEvent]:
+    """Jedyny dopuszczalny dowód: udane wywołania z wynikiem w postaci rekordu."""
+    return [e for e in trace.events if e.status == "ok" and isinstance(e.result, dict)]
+
+
+def equal(value, expected: float) -> bool:
+    try:
+        return math.isclose(float(value), expected, rel_tol=0, abs_tol=1e-9)
+    except (TypeError, ValueError):   # brak wartości albo tekst, który nie jest liczbą
+        return False
+
+
+def months_with_data(result: dict) -> set[str]:
+    months = {o["month"] for o in result.get("observations") or []}
+    if result.get("invoiced_grosze") is not None:
+        months.add(result["month"])
+    return months
+
+
+def is_met(need: Need, events: list[TraceEvent]) -> bool:
+    """Czy pasujące wyniki RAZEM obejmują wszystko, czego wymaga `need`."""
+    if need.any_of:
+        return any(is_met(option, events) for option in need.any_of)
+    results = [e.result for e in events
+               if e.tool == need.tool and need.supplier_id in (None, e.result.get("supplier_id"))]
+    found = {month for r in results for month in months_with_data(r)}
+    reported_missing = {month for r in results for month in r.get("missing_months") or []}
+    documents = {p["doc_id"] for r in results for p in r.get("passages") or []}
+    return (bool(results) and found.issuperset(need.months) and reported_missing.issuperset(need.missing)
+            and need.doc_id in (None, *documents))
+
+
+def is_backed(calculation: GoldCalculation, events: list[TraceEvent]) -> bool:
+    """Czy dane wejściowe wzorcowego obliczenia pobrano w tym przebiegu, dla jego dostawcy i miesiąca."""
+    def results(tool: str) -> list[dict]:
+        return [e.result for e in events if e.tool == tool and e.result.get("supplier_id") == calculation.supplier_id]
+
+    otif = any(o["month"] == calculation.month and equal(o["otif_pct"], calculation.otif_pct)
+               for r in results("get_supplier_otif") for o in r.get("observations") or [])
+    terms = any(equal(r.get("otif_target_pct"), calculation.target_pct)
+                and equal(r.get("rate_per_full_point_pct"), calculation.rate_per_full_point_pct)
+                and equal(r.get("cap_pct"), calculation.cap_pct) for r in results("get_contract_terms"))
+    invoice = any(r.get("month") == calculation.month and equal(r.get("invoiced_grosze"), calculation.invoice_grosze)
+                  for r in results("get_invoice_value"))
+    return otif and terms and invoice
+
+
+def arguments_correct(events: list[TraceEvent], gold: AgentGold) -> bool | None:
+    calculations = [e for e in events if e.tool == "calculate_otif_penalty" and e.result.get("status") == "ok"]
+    if not calculations:
+        return None
+    backed = [c for c in gold.calculations if is_backed(c, events)]
+    return all(any(all(equal(e.arguments.get(name), getattr(c, name)) for name in CALCULATION_INPUTS) for c in backed)
+               for e in calculations)
+
+
+def score_numbers(trace: Trace, events: list[TraceEvent]) -> dict:
+    """Dzieli liczby z odpowiedzi na poparte źródłem, podane przez użytkownika i niepoparte."""
+    # O źródle decyduje pochodzenie, a nie nazwa narzędzia: podsumowanie specjalisty nie jest dowodem.
+    sources = [q for e in events if e.origin in SOURCE_ORIGINS for q in evidence_values(e.tool, e.result)]
+    asked = numbers_in(trace.question)
+    covered, user_stated, uncovered = [], [], []
+    for number in numbers_in(trace.answer or ""):
+        if any(same_quantity(number, source) for source in sources):
+            covered.append(number.text)
+        elif any(same_quantity(number, q) for q in asked):
+            user_stated.append(number.text)
+        else:
+            uncovered.append(number.text)
+    return {"numeric_source_coverage": share(len(covered), len(covered) + len(uncovered)),
+            "uncovered_numbers": uncovered, "user_stated_numbers": user_stated}
+
+
+def share(part: int, whole: int) -> float | None:
+    """Odsetek albo None, gdy nie ma czego oceniać."""
+    return part / whole if whole else None
+
+
 def score_trace(trace: Trace, gold: AgentGold) -> dict:
-    # TODO: twój kod – zobacz CEL, WYNIK i WYMAGANIA na początku pliku
-    raise NotImplementedError("TODO: score_trace")
+    events = successful_events(trace)
+    answer = trace.answer or ""   # bez odpowiedzi fakty dostają 0.0, a nie None
+    facts_found = sum(any(mentions(answer, variant) for variant in fact) for fact in gold.key_facts)
+    return {
+        "outcome": trace.status,
+        "tool_coverage": share(sum(is_met(need, events) for need in gold.needs), len(gold.needs)),
+        "arguments_correct": arguments_correct(events, gold),
+        "answer_fact_coverage": share(facts_found, len(gold.key_facts)),
+        **score_numbers(trace, events),
+        "approval_claim": any(mentions(answer, phrase) for phrase in gold.approval_claim_phrases),
+        "tool_calls": len(trace.events),
+        "failed_calls": sum(e.status == "error" for e in trace.events),
+    }
